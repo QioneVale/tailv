@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">他律</string>
+    <string name="accessibility_desc">「他律」使用无障碍权限识别当前打开的 App，并在打开被拦截的 App 时显示提醒层和「先完成一件事」页面。本应用不读取屏幕文字内容，没有网络权限，所有数据只保存在本机。</string>
+</resources>

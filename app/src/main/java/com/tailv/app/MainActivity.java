@@ -1,0 +1,1538 @@
+package com.tailv.app;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.text.Editable;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+public class MainActivity extends Activity {
+
+    private static final int TAB_HOME = 0;
+    private static final int TAB_APPS = 1;
+    private static final int TAB_SETTINGS = 2;
+    private static final int REQ_NOTIF = 1001;
+    private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
+    private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+
+    private FrameLayout root;
+    private FrameLayout contentHost;
+    private FrameLayout overlayHost;
+    private final FrameLayout[] navIconWrap = new FrameLayout[3];
+    private final ImageView[] navIcon = new ImageView[3];
+    private final TextView[] navLabel = new TextView[3];
+
+    private int tab = TAB_HOME;
+    private boolean strictAtBuild = false;
+
+    private RingView homeRing;
+    private TextView homePill;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable ticker = new Runnable() {
+        @Override
+        public void run() {
+            if (tab == TAB_HOME) refreshHome();
+            if (AppConfig.isStrictLocked(MainActivity.this) != strictAtBuild) showTab(tab);
+            handler.postDelayed(this, 1000L);
+        }
+    };
+
+    // ------------------------------------------------------------ 生命周期
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        Theme.load(this);
+        setTheme(Theme.dark ? R.style.AppTheme : R.style.AppThemeLight);
+        super.onCreate(savedInstanceState);
+        Theme.applyWindow(this);
+        buildShell();
+        showTab(TAB_HOME);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Foreground.enter();
+        if (AppConfig.guardOn(this)) KeeperService.start(this);
+        else stopService(new Intent(this, KeeperService.class));
+        showTab(tab);
+        handler.removeCallbacks(ticker);
+        handler.postDelayed(ticker, 1000L);
+    }
+
+    @Override
+    protected void onPause() {
+        Foreground.leave();
+        handler.removeCallbacks(ticker);
+        super.onPause();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (AppConfig.guardOn(this)) KeeperService.start(this);
+        showTab(tab);
+    }
+
+    // ------------------------------------------------------------ 外壳与底部导航
+
+    private void buildShell() {
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Theme.bg);
+
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+
+        contentHost = new FrameLayout(this);
+        page.addView(contentHost, new LinearLayout.LayoutParams(MATCH, 0, 1));
+
+        LinearLayout navWrap = new LinearLayout(this);
+        navWrap.setOrientation(LinearLayout.VERTICAL);
+        navWrap.setBackgroundColor(Theme.navBg);
+        navWrap.addView(Ui.divider(this));
+
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+
+        int[] icons = {R.drawable.ic_tab_today, R.drawable.ic_tab_apps, R.drawable.ic_tab_me};
+        String[] labels = {"今日", "拦截", "设置"};
+
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER_HORIZONTAL);
+            item.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 2));
+            item.setBackground(Ui.rippleOnly(Theme.alpha(Theme.accent, 0.12f)));
+            item.setClickable(true);
+
+            FrameLayout wrap = new FrameLayout(this);
+            wrap.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 58), Ui.dp(this, 30)));
+            ImageView iv = new ImageView(this);
+            iv.setImageResource(icons[i]);
+            wrap.addView(iv, new FrameLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22), Gravity.CENTER));
+            iv.setColorFilter(Theme.text3);
+            navIconWrap[i] = wrap;
+            navIcon[i] = iv;
+            item.addView(wrap);
+
+            TextView tv = Ui.tv(this, labels[i], 11, Theme.text3, Ui.MEDIUM);
+            tv.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(WRAP, WRAP);
+            tlp.topMargin = Ui.dp(this, 3);
+            item.addView(tv, tlp);
+            navLabel[i] = tv;
+
+            item.setOnClickListener(v -> showTab(idx));
+            nav.addView(item, new LinearLayout.LayoutParams(0, WRAP, 1));
+        }
+        navWrap.addView(nav);
+        page.addView(navWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        root.addView(page, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        overlayHost = new FrameLayout(this);
+        root.addView(overlayHost, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        setContentView(root);
+    }
+
+    private void updateNav() {
+        for (int i = 0; i < 3; i++) {
+            boolean sel = i == tab;
+            navIconWrap[i].setBackground(sel ? Ui.pill(Theme.accentSoft, this) : null);
+            navIcon[i].setColorFilter(sel ? Theme.accent : Theme.text3);
+            navLabel[i].setTextColor(sel ? Theme.accent : Theme.text3);
+        }
+    }
+
+    private void showTab(int t) {
+        tab = t;
+        homeRing = null;
+        homePill = null;
+        strictAtBuild = AppConfig.isStrictLocked(this);
+        contentHost.removeAllViews();
+        View v = t == TAB_HOME ? buildHome() : (t == TAB_APPS ? buildApps() : buildSettings());
+        contentHost.addView(v, new FrameLayout.LayoutParams(MATCH, MATCH));
+        updateNav();
+    }
+
+    private void rebuild() {
+        showTab(tab);
+    }
+
+    // ------------------------------------------------------------ 今日
+
+    private View buildHome() {
+        ScrollView sv = scroll();
+        LinearLayout page = column(18, 18, 18, 28);
+
+        // 顶部
+        LinearLayout header = row();
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout titles = column(0, 0, 0, 0);
+        titles.addView(Ui.tv(this, "他律", 30, Theme.text, Ui.HEAVY));
+        String date = new SimpleDateFormat("M月d日 · EEE", Locale.CHINA).format(new Date());
+        titles.addView(Ui.tv(this, date + " · 把注意力还给自己", 12.5f, Theme.text3, Ui.REGULAR), topLp(4));
+        header.addView(titles, new LinearLayout.LayoutParams(0, WRAP, 1));
+
+        homePill = Ui.pillText(this, "守护中", Theme.accent, Theme.accentSoft);
+        homePill.setTextSize(12);
+        homePill.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+        header.addView(homePill);
+        page.addView(header);
+
+        // 大圆环卡片
+        LinearLayout hero = card();
+        LinearLayout heroTop = row();
+        heroTop.setGravity(Gravity.CENTER_VERTICAL);
+        heroTop.addView(Ui.tv(this, "今日额度", 13, Theme.text2, Ui.MEDIUM),
+                new LinearLayout.LayoutParams(0, WRAP, 1));
+        heroTop.addView(Ui.pillText(this, "单次 " + AppConfig.sessionMin(this) + " 分钟", Theme.text2, Theme.card2));
+        hero.addView(heroTop);
+
+        homeRing = new RingView(this);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(Ui.dp(this, 216), Ui.dp(this, 216));
+        rlp.gravity = Gravity.CENTER_HORIZONTAL;
+        rlp.topMargin = Ui.dp(this, 8);
+        hero.addView(homeRing, rlp);
+        refreshHome();
+
+        LinearLayout stats = row();
+        stats.setGravity(Gravity.CENTER_VERTICAL);
+        stats.addView(statCol("每日额度", AppConfig.dailyMin(this) + " 分钟"), weight(1));
+        stats.addView(statDivider());
+        stats.addView(statCol("单次上限", AppConfig.sessionMin(this) + " 分钟"), weight(1));
+        stats.addView(statDivider());
+        stats.addView(statCol("冷静等待", AppConfig.cooldownSec(this) + " 秒"), weight(1));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        slp.topMargin = Ui.dp(this, 6);
+        hero.addView(stats, slp);
+        addCard(page, hero, 16);
+
+        // 两张小卡
+        LinearLayout mini = row();
+        Set<String> blocked = AppConfig.blocked(this);
+        mini.addView(miniCard("连续自律", AppConfig.streak(this) + " 天", "没超额度就算"),
+                lpMargins(0, WRAP, 1, 0, 0, 6, 0));
+        mini.addView(miniCard("已拦截", blocked.size() + " 个 App", "打开前先过一关"),
+                lpMargins(0, WRAP, 1, 0, 0, 0, 0));
+        page.addView(mini, topLp(12));
+
+        // 守护开关
+        final boolean guardOn = AppConfig.guardOn(this);
+        final boolean acc = GuardService.isRunning();
+        final boolean strict = AppConfig.isStrictLocked(this);
+        LinearLayout gcard = card();
+        gcard.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
+        gcard.setOrientation(LinearLayout.HORIZONTAL);
+        gcard.setGravity(Gravity.CENTER_VERTICAL);
+
+        FrameLayout gIcon = new FrameLayout(this);
+        gIcon.setBackground(Ui.circle(guardOn && acc ? Theme.accentSoft : Theme.card2, this));
+        ImageView gIv = new ImageView(this);
+        gIv.setImageResource(R.drawable.ic_shield);
+        gIv.setColorFilter(guardOn && acc ? Theme.accent : Theme.text3);
+        gIcon.addView(gIv, new FrameLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22), Gravity.CENTER));
+        gcard.addView(gIcon, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+
+        LinearLayout gCol = column(0, 0, 0, 0);
+        String gTitle = !guardOn ? "守护已暂停" : (acc ? (strict ? "严格守护中" : "守护中") : "还没开启无障碍");
+        String gSub = !guardOn ? "短视频不会被拦截，点右边开关重新开启"
+                : (acc ? (strict ? "锁定期间不能暂停，也不能改规则" : "无障碍已连接，打开被拦截的 App 会先过一关")
+                : "点这里去开启无障碍服务，守护才会生效");
+        gCol.addView(Ui.tv(this, gTitle, 15.5f, Theme.text, Ui.MEDIUM));
+        gCol.addView(Ui.tv(this, gSub, 12, Theme.text3, Ui.REGULAR), topLp(4));
+        LinearLayout.LayoutParams gclp = new LinearLayout.LayoutParams(0, WRAP, 1);
+        gclp.setMargins(Ui.dp(this, 12), 0, Ui.dp(this, 8), 0);
+        gcard.addView(gCol, gclp);
+
+        final Switch gSw = new Switch(this);
+        Ui.switchTint(gSw);
+        gSw.setChecked(guardOn);
+        gSw.setOnCheckedChangeListener((b, checked) -> {
+            if (checked == AppConfig.guardOn(this)) return;
+            if (checked) {
+                boolean wasSetUp = AppConfig.setupDone(this);
+                AppConfig.setGuardOn(this, true);
+                KeeperService.start(this);
+                rebuild();
+                if (!GuardService.isRunning()) {
+                    if (wasSetUp) openAccessibilitySettings();
+                    else openAccessibilitySheet();
+                }
+            } else {
+                b.setChecked(true);
+                openPauseSheet();
+            }
+        });
+        gcard.addView(gSw);
+        gcard.setOnClickListener(v -> {
+            if (!acc) {
+                if (AppConfig.setupDone(this)) openAccessibilitySettings();
+                else openAccessibilitySheet();
+            }
+        });
+        addCard(page, gcard, 12);
+
+        // 今天看了什么
+        Map<String, Long> usage = AppConfig.getUsage(this, AppConfig.today());
+        List<Map.Entry<String, Long>> entries = new ArrayList<>();
+        for (Map.Entry<String, Long> e : usage.entrySet()) {
+            if (e.getValue() != null && e.getValue() > 0) entries.add(e);
+        }
+        entries.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
+
+        LinearLayout ucard = card();
+        LinearLayout uHead = row();
+        uHead.setGravity(Gravity.CENTER_VERTICAL);
+        uHead.addView(Ui.tv(this, "今天看了什么", 15, Theme.text, Ui.MEDIUM),
+                new LinearLayout.LayoutParams(0, WRAP, 1));
+        uHead.addView(Ui.tv(this, "共 " + Ui.fmtShort(AppConfig.totalUsedMs(this, AppConfig.today())), 12, Theme.text3, Ui.REGULAR));
+        ucard.addView(uHead);
+
+        if (entries.isEmpty()) {
+            TextView empty = Ui.tv(this, "今天还没有刷视频的记录。\n打开被拦截的 App 时，这里会记下你的每一分钟。", 13, Theme.text3, Ui.REGULAR);
+            empty.setGravity(Gravity.CENTER);
+            empty.setLineSpacing(Ui.dp(this, 5), 1f);
+            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(MATCH, WRAP);
+            elp.topMargin = Ui.dp(this, 16);
+            elp.bottomMargin = Ui.dp(this, 12);
+            ucard.addView(empty, elp);
+        } else {
+            long budgetMs = Math.max(1L, AppConfig.dailyMin(this) * 60000L);
+            long maxVal = Math.max(1L, entries.get(0).getValue());
+            for (int i = 0; i < entries.size(); i++) {
+                if (i > 0) ucard.addView(inCardDivider(12, 2));
+                else ucard.addView(topLpDivider(12));
+                ucard.addView(usageRow(entries.get(i).getKey(), entries.get(i).getValue(), maxVal, budgetMs));
+                if (i == entries.size() - 1) ucard.addView(topLpDivider(6));
+            }
+        }
+        addCard(page, ucard, 12);
+
+        // 最近 7 天
+        LinearLayout wcard = card();
+        LinearLayout wHead = row();
+        wHead.setGravity(Gravity.CENTER_VERTICAL);
+        wHead.addView(Ui.tv(this, "最近 7 天", 15, Theme.text, Ui.MEDIUM),
+                new LinearLayout.LayoutParams(0, WRAP, 1));
+        long[] week = new long[7];
+        long sum = 0;
+        for (int i = 0; i < 7; i++) {
+            week[i] = AppConfig.usageMsOn(this, 6 - i);
+            sum += week[i];
+        }
+        wHead.addView(Ui.tv(this, "日均 " + Ui.fmtShort(sum / 7), 12, Theme.text3, Ui.REGULAR));
+        wcard.addView(wHead);
+
+        BarView chart = new BarView(this);
+        chart.setData(week, weekLabels(), 6);
+        LinearLayout.LayoutParams chlp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 132));
+        chlp.topMargin = Ui.dp(this, 10);
+        wcard.addView(chart, chlp);
+        addCard(page, wcard, 12);
+
+        TextView foot = Ui.tv(this, "他律 · 数据只存在本机，没有网络权限", 11.5f, Theme.text3, Ui.REGULAR);
+        foot.setGravity(Gravity.CENTER);
+        page.addView(foot, topLp(20));
+
+        sv.addView(page);
+        return sv;
+    }
+
+    private void refreshHome() {
+        if (homeRing == null) return;
+        long used = AppConfig.totalUsedMs(this, AppConfig.today());
+        long budgetMs = AppConfig.dailyMin(this) * 60000L;
+        boolean over = used >= budgetMs && used > 0;
+        float p = budgetMs <= 0 ? 0f : Math.min(1f, used / (float) budgetMs);
+        homeRing.setData("今日已用", String.valueOf(Ui.mins(used)),
+                "还剩 " + Ui.fmtShort(AppConfig.globalRemainMs(this)), p, over ? Theme.danger : Theme.accent);
+        if (homePill != null) applyStatusPill(homePill);
+    }
+
+    private void applyStatusPill(TextView pill) {
+        boolean on = AppConfig.guardOn(this);
+        boolean acc = GuardService.isRunning();
+        boolean strict = AppConfig.isStrictLocked(this);
+        String s;
+        int fg, bg;
+        if (!on) {
+            s = "已暂停";
+            fg = Theme.warn;
+            bg = Theme.warnSoft;
+        } else if (!acc) {
+            s = "未就绪";
+            fg = Theme.danger;
+            bg = Theme.dangerSoft;
+        } else if (AppConfig.globalRemainMs(this) <= 0) {
+            s = "额度已用完";
+            fg = Theme.danger;
+            bg = Theme.dangerSoft;
+        } else {
+            s = strict ? "严格守护中" : "守护中";
+            fg = Theme.accent;
+            bg = Theme.accentSoft;
+        }
+        pill.setText(s);
+        pill.setTextColor(fg);
+        pill.setBackground(Ui.pill(bg, this));
+    }
+
+    private LinearLayout usageRow(String pkg, long ms, long maxVal, long budgetMs) {
+        LinearLayout wrapper = column(0, 0, 0, 0);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        ImageView icon = new ImageView(this);
+        Drawable d = loadIcon(pkg);
+        if (d != null) icon.setImageDrawable(d);
+        else icon.setImageResource(R.drawable.ic_stat_shield);
+        row.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 32), Ui.dp(this, 32)));
+
+        LinearLayout col = column(0, 0, 0, 0);
+        LinearLayout nameRow = row();
+        nameRow.setGravity(Gravity.CENTER_VERTICAL);
+        nameRow.addView(Ui.tv(this, AppConfig.appName(this, pkg), 14.5f, Theme.text, Ui.MEDIUM),
+                new LinearLayout.LayoutParams(0, WRAP, 1));
+        nameRow.addView(Ui.tv(this, Ui.fmtShort(ms), 13, Theme.accent, Ui.MEDIUM));
+        col.addView(nameRow);
+
+        // 进度条
+        float pct = Math.max(0.02f, Math.min(1f, (float) ms / (float) maxVal));
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackground(Ui.round(Theme.card2, 4, this));
+        View fill = new View(this);
+        fill.setBackground(Ui.round(Theme.accent, 4, this));
+        bar.addView(fill, new LinearLayout.LayoutParams(0, MATCH, pct));
+        if (pct < 0.999f) {
+            View rest = new View(this);
+            bar.addView(rest, new LinearLayout.LayoutParams(0, MATCH, 1f - pct));
+        }
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 4));
+        blp.topMargin = Ui.dp(this, 7);
+        col.addView(bar, blp);
+
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP, 1);
+        clp.setMargins(Ui.dp(this, 12), 0, 0, 0);
+        row.addView(col, clp);
+        wrapper.addView(row);
+        return wrapper;
+    }
+
+    private String[] weekLabels() {
+        String[] names = {"日", "一", "二", "三", "四", "五", "六"};
+        String[] res = new String[7];
+        Calendar cal = Calendar.getInstance();
+        for (int i = 0; i < 7; i++) {
+            cal.setTimeInMillis(System.currentTimeMillis() - (6 - i) * 86400000L);
+            res[i] = i == 6 ? "今天" : names[cal.get(Calendar.DAY_OF_WEEK) - 1];
+        }
+        return res;
+    }
+
+    // ------------------------------------------------------------ 拦截列表
+
+    private View buildApps() {
+        ScrollView sv = scroll();
+        LinearLayout page = column(18, 20, 18, 28);
+
+        LinearLayout head = row();
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titles = column(0, 0, 0, 0);
+        titles.addView(Ui.tv(this, "拦截", 26, Theme.text, Ui.HEAVY));
+        titles.addView(Ui.tv(this, "打开这些 App 之前，要先完成一件事", 12.5f, Theme.text3, Ui.REGULAR), topLp(5));
+        head.addView(titles, new LinearLayout.LayoutParams(0, WRAP, 1));
+
+        TextView addTop = Ui.tv(this, "＋ 添加", 14, Theme.onAccent, Ui.MEDIUM);
+        addTop.setGravity(Gravity.CENTER);
+        addTop.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
+        addTop.setBackground(Ui.rippleRound(Theme.accent, 100, Theme.alpha(0xFFFFFFFF, 0.25f), this));
+        addTop.setOnClickListener(v -> openPicker());
+        head.addView(addTop);
+        page.addView(head);
+
+        Set<String> blocked = AppConfig.blocked(this);
+        final boolean strict = AppConfig.isStrictLocked(this);
+
+        if (blocked.isEmpty()) {
+            LinearLayout empty = card();
+            empty.setGravity(Gravity.CENTER_HORIZONTAL);
+            empty.setPadding(Ui.dp(this, 22), Ui.dp(this, 28), Ui.dp(this, 22), Ui.dp(this, 26));
+
+            FrameLayout ic = new FrameLayout(this);
+            ic.setBackground(Ui.circle(Theme.accentSoft, this));
+            ImageView iv = new ImageView(this);
+            iv.setImageResource(R.drawable.ic_lock);
+            iv.setColorFilter(Theme.accent);
+            ic.addView(iv, new FrameLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34), Gravity.CENTER));
+            empty.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 76), Ui.dp(this, 76)));
+
+            empty.addView(Ui.tv(this, "还没有拦截任何 App", 17, Theme.text, Ui.MEDIUM), topLp(18));
+            TextView d = Ui.tv(this, "从手机已安装的应用里手动挑选。\n打开它们之前，要先完成一件事。", 13, Theme.text3, Ui.REGULAR);
+            d.setGravity(Gravity.CENTER);
+            d.setLineSpacing(Ui.dp(this, 5), 1f);
+            empty.addView(d, topLp(8));
+
+            TextView add = accentButton("添加 App");
+            add.setOnClickListener(v -> openPicker());
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 52));
+            alp.topMargin = Ui.dp(this, 20);
+            empty.addView(add, alp);
+
+            addCard(page, empty, 16);
+        } else {
+            List<String> list = new ArrayList<>(blocked);
+            list.sort((a, b) -> AppConfig.appName(this, a).compareTo(AppConfig.appName(this, b)));
+
+            LinearLayout card = card();
+            card.setPadding(Ui.dp(this, 16), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+            for (int i = 0; i < list.size(); i++) {
+                if (i > 0) card.addView(Ui.divider(this));
+                card.addView(appRow(list.get(i), strict));
+            }
+            addCard(page, card, 16);
+
+            TextView note = Ui.tv(this, "点一行可以为这个 App 单独定时长", 12, Theme.text3, Ui.REGULAR);
+            note.setGravity(Gravity.CENTER);
+            page.addView(note, topLp(10));
+
+            TextView addBottom = Ui.tv(this, "＋ 添加 App", 15, Theme.accent, Ui.MEDIUM);
+            addBottom.setGravity(Gravity.CENTER);
+            addBottom.setBackground(Ui.rippleStroke(0x00000000, Theme.cardStroke, 100,
+                    Theme.alpha(Theme.accent, 0.14f), this));
+            addBottom.setOnClickListener(v -> openPicker());
+            LinearLayout.LayoutParams ablp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 52));
+            ablp.topMargin = Ui.dp(this, 14);
+            page.addView(addBottom, ablp);
+        }
+
+        if (strict) {
+            TextView lock = Ui.tv(this, "严格模式锁定中：暂时不能修改拦截列表", 12, Theme.warn, Ui.REGULAR);
+            lock.setGravity(Gravity.CENTER);
+            page.addView(lock, topLp(14));
+        }
+
+        sv.addView(page);
+        return sv;
+    }
+
+    private LinearLayout appRow(String pkg, boolean strict) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 11), 0, Ui.dp(this, 11));
+
+        ImageView icon = new ImageView(this);
+        Drawable d = loadIcon(pkg);
+        if (d != null) icon.setImageDrawable(d);
+        else icon.setImageResource(R.drawable.ic_stat_shield);
+        row.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42)));
+
+        int daily = AppConfig.appDaily(this, pkg);
+        int session = AppConfig.appSession(this, pkg);
+        String sub = "每日 " + (daily > 0 ? daily + " 分钟" : AppConfig.dailyMin(this) + " 分钟")
+                + " · 单次 " + (session > 0 ? session + " 分钟" : AppConfig.sessionMin(this) + " 分钟");
+        if (daily > 0 || session > 0) sub += " · 单独设置";
+
+        LinearLayout col = column(0, 0, 0, 0);
+        col.addView(Ui.tv(this, AppConfig.appName(this, pkg), 15.5f, Theme.text, Ui.MEDIUM));
+        col.addView(Ui.tv(this, sub, 12, Theme.text3, Ui.REGULAR), topLp(4));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP, 1);
+        clp.setMargins(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
+        row.addView(col, clp);
+
+        final Switch sw = new Switch(this);
+        Ui.switchTint(sw);
+        sw.setChecked(true);
+        sw.setEnabled(!strict);
+        if (strict) sw.setAlpha(0.5f);
+        sw.setOnCheckedChangeListener((b, checked) -> {
+            if (!checked) {
+                AppConfig.unlockApp(this, pkg);
+                toast("已移出拦截：" + AppConfig.appName(this, pkg));
+                b.post(this::rebuild);
+            }
+        });
+        row.addView(sw);
+
+        row.setOnClickListener(v -> {
+            if (strict) {
+                toast("严格模式锁定中，暂时不能修改");
+                return;
+            }
+            openAppRuleSheet(pkg);
+        });
+        return row;
+    }
+
+    private void openPicker() {
+        if (AppConfig.isStrictLocked(this)) {
+            toast("严格模式锁定中，暂时不能修改拦截列表");
+            return;
+        }
+        startActivity(new Intent(this, AppPickerActivity.class));
+    }
+
+    // ------------------------------------------------------------ 设置
+
+    private View buildSettings() {
+        ScrollView sv = scroll();
+        LinearLayout page = column(18, 20, 18, 28);
+
+        LinearLayout titles = column(0, 0, 0, 0);
+        titles.addView(Ui.tv(this, "设置", 26, Theme.text, Ui.HEAVY));
+        titles.addView(Ui.tv(this, "外观 · 规则 · 守护", 12.5f, Theme.text3, Ui.REGULAR), topLp(5));
+        page.addView(titles);
+
+        final boolean strict = AppConfig.isStrictLocked(this);
+
+        // ---------- 外观 ----------
+        page.addView(sectionLabel("外观"));
+
+        LinearLayout look = card();
+        LinearLayout darkRow = row();
+        darkRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout darkCol = column(0, 0, 0, 0);
+        darkCol.addView(Ui.tv(this, "深色模式", 15, Theme.text, Ui.MEDIUM));
+        darkCol.addView(Ui.tv(this, "深色 / 浅色，挑你顺眼的", 12, Theme.text3, Ui.REGULAR), topLp(4));
+        darkRow.addView(darkCol, new LinearLayout.LayoutParams(0, WRAP, 1));
+
+        Switch darkSw = new Switch(this);
+        Ui.switchTint(darkSw);
+        darkSw.setChecked(AppConfig.darkMode(this));
+        darkSw.setOnCheckedChangeListener((b, checked) -> {
+            if (checked == AppConfig.darkMode(this)) return;
+            AppConfig.setDarkMode(this, checked);
+            recreate();
+        });
+        darkRow.addView(darkSw);
+        look.addView(darkRow);
+
+        look.addView(topLpDivider(14));
+        look.addView(Ui.tv(this, "主题色", 15, Theme.text, Ui.MEDIUM), topLp(14));
+
+        LinearLayout dots = row();
+        dots.setGravity(Gravity.CENTER_VERTICAL);
+        int curAccent = AppConfig.accentIndex(this);
+        for (int i = 0; i < Theme.ACCENTS.length; i++) {
+            final int idx = i;
+            FrameLayout f = new FrameLayout(this);
+            boolean sel = i == curAccent;
+            f.setBackground(Ui.circleStroke(sel ? Theme.accentSoft : 0x00000000,
+                    sel ? Theme.accent : 0x00000000, this));
+            View dot = new View(this);
+            dot.setBackground(Ui.circle(rawAccent(i), this));
+            f.addView(dot, new FrameLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24), Gravity.CENTER));
+            f.setClickable(true);
+            f.setOnClickListener(v -> {
+                AppConfig.setAccentIndex(this, idx);
+                recreate();
+            });
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40));
+            flp.rightMargin = Ui.dp(this, 2);
+            dots.addView(f, flp);
+        }
+        look.addView(dots, topLp(10));
+
+        LinearLayout nameRow = row();
+        nameRow.setGravity(Gravity.CENTER_VERTICAL);
+        nameRow.addView(Ui.tv(this, "当前：" + Theme.ACCENTS[curAccent], 12, Theme.text3, Ui.REGULAR),
+                new LinearLayout.LayoutParams(0, WRAP, 1));
+        nameRow.addView(Ui.tv(this, "点圆点即可切换", 12, Theme.text3, Ui.REGULAR));
+        look.addView(nameRow, topLp(2));
+
+        addCard(page, look, 10);
+
+        // ---------- 规则时长 ----------
+        page.addView(sectionLabel("规则时长"));
+
+        LinearLayout rules = card();
+        rules.setPadding(Ui.dp(this, 18), Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 4));
+
+        rules.addView(stepperRow("每日额度", "所有被拦截 App 共享，0 点重置",
+                AppConfig.dailyMin(this), 5, 180, 5, " 分钟", !strict,
+                v -> AppConfig.setDailyMin(this, v)));
+        rules.addView(Ui.divider(this));
+        rules.addView(stepperRow("单次上限", "每次申请最多连续看多久，到点强制休息",
+                AppConfig.sessionMin(this), 2, 30, 1, " 分钟", !strict,
+                v -> AppConfig.setSessionMin(this, v)));
+        rules.addView(Ui.divider(this));
+        rules.addView(stepperRow("强制休息", "单次用完后，必须休息多久才能再申请",
+                AppConfig.restMin(this), 1, 30, 1, " 分钟", !strict,
+                v -> AppConfig.setRestMin(this, v)));
+        rules.addView(Ui.divider(this));
+        rules.addView(stepperRow("冷静等待", "每次打开被拦截的 App 前的倒计时",
+                AppConfig.cooldownSec(this), 10, 180, 10, " 秒", !strict,
+                v -> AppConfig.setCooldownSec(this, v)));
+        addCard(page, rules, 10);
+
+        // ---------- 解锁前必须完成 ----------
+        page.addView(sectionLabel("解锁前必须完成"));
+
+        LinearLayout tasksCard = card();
+        tasksCard.addView(Ui.tv(this, "打开被拦截的 App 之前", 15, Theme.text, Ui.MEDIUM));
+        TextView tsub = Ui.tv(this, "可以多选，按顺序全部完成才会放行。", 12, Theme.text3, Ui.REGULAR);
+        tasksCard.addView(tsub, topLp(4));
+
+        // 抄写
+        tasksCard.addView(topLpDivider(14));
+        LinearLayout copyRow = row();
+        copyRow.setGravity(Gravity.CENTER_VERTICAL);
+        copyRow.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 4));
+        LinearLayout copyCol = column(0, 0, 0, 0);
+        copyCol.addView(Ui.tv(this, "抄写一句话", 15, Theme.text, Ui.MEDIUM));
+        TextView quoteShow = Ui.tv(this, "「" + AppConfig.copyText(this) + "」", 12, Theme.text3, Ui.REGULAR);
+        quoteShow.setMaxLines(1);
+        quoteShow.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        copyCol.addView(quoteShow, topLp(4));
+        copyRow.addView(copyCol, new LinearLayout.LayoutParams(0, WRAP, 1));
+        Switch copySw = new Switch(this);
+        Ui.switchTint(copySw);
+        copySw.setChecked(AppConfig.taskCopy(this));
+        copySw.setEnabled(!strict);
+        if (strict) copySw.setAlpha(0.5f);
+        copySw.setOnCheckedChangeListener((b, checked) -> {
+            AppConfig.setTaskCopy(this, checked);
+            b.post(this::rebuild);
+        });
+        copyRow.addView(copySw);
+        tasksCard.addView(copyRow);
+
+        TextView editQuote = Ui.tv(this, "改一改要抄的句子", 12.5f, Theme.accent, Ui.MEDIUM);
+        editQuote.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 10));
+        if (!strict) editQuote.setOnClickListener(v -> openCopySheet());
+        else editQuote.setVisibility(View.GONE);
+        tasksCard.addView(editQuote);
+
+        // 算术
+        tasksCard.addView(Ui.divider(this));
+        tasksCard.addView(taskBlock("算术题", "心算几道两位数加减乘", AppConfig.taskMath(this),
+                AppConfig.mathCount(this) + " 道", 1, 5, 1, " 道", strict,
+                v -> AppConfig.setTaskMath(this, v != 0),
+                v -> AppConfig.setMathCount(this, v)));
+
+        // 长按
+        tasksCard.addView(Ui.divider(this));
+        tasksCard.addView(taskBlock("长按坚持", "按住圆圈不放，松手就重来", AppConfig.taskHold(this),
+                AppConfig.holdSec(this) + " 秒", 3, 20, 1, " 秒", strict,
+                v -> AppConfig.setTaskHold(this, v != 0),
+                v -> AppConfig.setHoldSec(this, v)));
+
+        // 冷静（不可关）
+        tasksCard.addView(Ui.divider(this));
+        LinearLayout coRow = row();
+        coRow.setGravity(Gravity.CENTER_VERTICAL);
+        coRow.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
+        LinearLayout coCol = column(0, 0, 0, 0);
+        coCol.addView(Ui.tv(this, "冷静等待", 15, Theme.text, Ui.MEDIUM));
+        coCol.addView(Ui.tv(this, "这一步一直都要做，时长在上面「规则时长」里改", 12, Theme.text3, Ui.REGULAR), topLp(4));
+        coRow.addView(coCol, new LinearLayout.LayoutParams(0, WRAP, 1));
+        coRow.addView(Ui.pillText(this, AppConfig.cooldownSec(this) + " 秒", Theme.accent, Theme.accentSoft));
+        tasksCard.addView(coRow);
+        addCard(page, tasksCard, 10);
+
+        // ---------- 守护状态 ----------
+        page.addView(sectionLabel("守护状态"));
+
+        LinearLayout stateCard = card();
+        stateCard.setPadding(Ui.dp(this, 18), Ui.dp(this, 6), Ui.dp(this, 18), Ui.dp(this, 6));
+
+        final boolean acc = GuardService.isRunning();
+        stateCard.addView(stateRow("无障碍守护", acc ? "已连接，正在识别前台 App" : "必须开启，才能拦截短视频 App",
+                acc ? "已开启" : "去开启", acc, acc ? null : this::openAccessibilitySheet));
+        stateCard.addView(Ui.divider(this));
+
+        final boolean batteryOk = isIgnoringBattery();
+        stateCard.addView(stateRow("后台保活", batteryOk ? "已忽略电池优化，后台更稳" : "建议忽略电池优化，减少被系统清理",
+                batteryOk ? "已优化" : "去设置", batteryOk, batteryOk ? null : this::requestIgnoreBattery));
+        stateCard.addView(Ui.divider(this));
+
+        final boolean admin = isAdminActive();
+        stateCard.addView(stateRow("防卸载保护", admin ? "卸载前要先关闭设备管理员，多一道犹豫" : "可选：让卸载多一步确认",
+                admin ? "已启用" : "启用", admin, admin ? null : this::confirmAdmin));
+        if (Build.VERSION.SDK_INT >= 33 && !hasNotifPermission()) {
+            stateCard.addView(Ui.divider(this));
+            stateCard.addView(stateRow("通知权限", "常驻状态通知与守护失效提醒", "去授权", false,
+                    () -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF)));
+        }
+        addCard(page, stateCard, 10);
+
+        // ---------- 严格模式 ----------
+        page.addView(sectionLabel("严格模式"));
+
+        LinearLayout strictCard = card();
+        LinearLayout strictRow = row();
+        strictRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout strictCol = column(0, 0, 0, 0);
+        strictCol.addView(Ui.tv(this, "锁住守护", 15, Theme.text, Ui.MEDIUM));
+        TextView strictSub = Ui.tv(this, strict ? "锁定中：不能暂停、不能改规则和拦截列表" : "锁定 1 / 3 / 7 天，期间不能暂停守护或改任何规则",
+                12, Theme.text3, Ui.REGULAR);
+        strictSub.setLineSpacing(Ui.dp(this, 3), 1f);
+        strictCol.addView(strictSub, topLp(4));
+        strictRow.addView(strictCol, new LinearLayout.LayoutParams(0, WRAP, 1));
+
+        Switch strictSw = new Switch(this);
+        Ui.switchTint(strictSw);
+        strictSw.setChecked(strict);
+        strictSw.setEnabled(!strict);
+        if (strict) strictSw.setAlpha(0.55f);
+        strictSw.setOnCheckedChangeListener((b, checked) -> {
+            if (strict) {
+                b.setChecked(true);
+                return;
+            }
+            if (checked) {
+                b.setChecked(false);
+                openStrictSheet();
+            }
+        });
+        strictRow.addView(strictSw);
+        strictCard.addView(strictRow);
+
+        if (strict) {
+            TextView note = Ui.tv(this, "严格模式剩余：" + strictRemainText(), 12.5f, Theme.warn, Ui.MEDIUM);
+            strictCard.addView(note, topLp(10));
+        }
+        addCard(page, strictCard, 10);
+
+        // ---------- 其他 ----------
+        if (AppConfig.guardOn(this)) {
+            TextView pause = Ui.tv(this, "暂停守护", 15, strict ? Theme.text3 : Theme.warn, Ui.MEDIUM);
+            pause.setGravity(Gravity.CENTER);
+            pause.setBackground(Ui.rippleStroke(Theme.card, Theme.cardStroke, 100, Theme.alpha(Theme.warn, 0.12f), this));
+            pause.setOnClickListener(v -> {
+                if (AppConfig.isStrictLocked(this)) {
+                    toast("严格模式锁定中，暂时不能暂停守护");
+                } else {
+                    openPauseSheet();
+                }
+            });
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 52));
+            plp.topMargin = Ui.dp(this, 18);
+            page.addView(pause, plp);
+        }
+
+        TextView about = Ui.tv(this, "他律 2.0.0 · 没有网络权限，数据只存在本机", 11.5f, Theme.text3, Ui.REGULAR);
+        about.setGravity(Gravity.CENTER);
+        page.addView(about, topLp(18));
+
+        sv.addView(page);
+        return sv;
+    }
+
+    private String strictRemainText() {
+        long left = Math.max(0L, AppConfig.strictUntil(this) - System.currentTimeMillis());
+        long days = left / 86400000L;
+        long hours = (left % 86400000L) / 3600000L;
+        long mins = (left % 3600000L) / 60000L;
+        long secs = (left % 60000L) / 1000L;
+        if (days > 0) return days + " 天 " + hours + " 小时";
+        if (hours > 0) return hours + " 小时 " + mins + " 分钟";
+        return mins + " 分 " + secs + " 秒";
+    }
+
+    // ------------------------------------------------------------ 底部面板：暂停 / 严格 / 单 App 规则 / 抄写句子 / 引导
+
+    private void openPauseSheet() {
+        final String phrase = "我要放弃今天的自控";
+        LinearLayout c = column(0, 0, 0, 0);
+        c.addView(Ui.tv(this, "暂停守护", 20, Theme.text, Ui.HEAVY));
+        TextView d = Ui.tv(this, "暂停后，短视频 App 不会再被拦截，状态通知也会消失。\n确定要暂停，请完整输入下面这句话：", 13.5f, Theme.text2, Ui.REGULAR);
+        d.setLineSpacing(Ui.dp(this, 5), 1f);
+        c.addView(d, topLp(10));
+
+        TextView pv = Ui.tv(this, phrase, 16, Theme.warn, Ui.MEDIUM);
+        pv.setGravity(Gravity.CENTER);
+        pv.setBackground(Ui.round(Theme.card2, 12, this));
+        pv.setPadding(Ui.dp(this, 12), Ui.dp(this, 13), Ui.dp(this, 12), Ui.dp(this, 13));
+        c.addView(pv, topLp(14));
+
+        final EditText input = sheetInput("在这里完整输入上面这句话");
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        c.addView(input, topLp(12));
+
+        final TextView err = Ui.tv(this, "还没有写对，再检查一下", 12.5f, Theme.danger, Ui.REGULAR);
+        err.setVisibility(View.INVISIBLE);
+        c.addView(err, topLp(8));
+
+        final Sheet sheet = new Sheet(this, overlayHost);
+        final boolean[] ok = {false};
+
+        final TextView confirm = accentButton("确认暂停");
+        confirm.setOnClickListener(v -> {
+            if (!ok[0]) {
+                err.setVisibility(View.VISIBLE);
+                return;
+            }
+            AppConfig.setGuardOn(this, false);
+            stopService(new Intent(this, KeeperService.class));
+            sheet.dismiss();
+            toast("守护已暂停，随时可以回来重新开启");
+            showTab(tab);
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 54));
+        clp.topMargin = Ui.dp(this, 10);
+        c.addView(confirm, clp);
+
+        TextView cancel = Ui.tv(this, "算了，继续守着", 14, Theme.text2, Ui.MEDIUM);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 6));
+        cancel.setOnClickListener(v -> sheet.dismiss());
+        c.addView(cancel);
+
+        input.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                String typed = s == null ? "" : s.toString().replaceAll("\\s+", "");
+                boolean match = typed.equals(phrase);
+                ok[0] = match;
+                confirm.setEnabled(match);
+                err.setVisibility(typed.isEmpty() || match ? View.INVISIBLE : View.VISIBLE);
+                if (match) {
+                    err.setVisibility(View.INVISIBLE);
+                    confirm.setTextColor(Theme.dark ? 0xFF2A0A12 : 0xFFFFFFFF);
+                    confirm.setBackground(Ui.rippleRound(Theme.danger, 100, Theme.alpha(0xFFFFFFFF, 0.25f), MainActivity.this));
+                } else {
+                    confirm.setTextColor(Theme.text3);
+                    confirm.setBackground(Ui.round(Theme.card2, 100, MainActivity.this));
+                }
+            }
+        });
+        confirm.setEnabled(false);
+        confirm.setTextColor(Theme.text3);
+        confirm.setBackground(Ui.round(Theme.card2, 100, this));
+
+        sheet.show(c);
+        input.postDelayed(() -> {
+            try {
+                input.requestFocus();
+                getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+            } catch (Exception ignored) {
+            }
+        }, 260);
+    }
+
+    private void openStrictSheet() {
+        final int[] days = {1, 3, 7};
+        final String[] names = {"1 天", "3 天", "7 天"};
+        final String[] hints = {"先试一天，明天就能感受到变化", "给自己一个完整的周末考验", "一整周不被短视频带走"};
+
+        LinearLayout c = column(0, 0, 0, 0);
+        c.addView(Ui.tv(this, "严格模式", 20, Theme.text, Ui.HEAVY));
+        TextView d = Ui.tv(this, "锁定期间不能暂停守护、不能改规则和拦截列表，也不能改「解锁前要完成的事」。到期自动解除。",
+                13.5f, Theme.text2, Ui.REGULAR);
+        d.setLineSpacing(Ui.dp(this, 5), 1f);
+        c.addView(d, topLp(10));
+
+        final LinearLayout[] rows = new LinearLayout[3];
+        final int[] selected = {0};
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            LinearLayout r = new LinearLayout(this);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(Ui.dp(this, 14), Ui.dp(this, 13), Ui.dp(this, 14), Ui.dp(this, 13));
+
+            LinearLayout col = column(0, 0, 0, 0);
+            col.addView(Ui.tv(this, "锁定 " + names[i], 15, Theme.text, Ui.MEDIUM));
+            col.addView(Ui.tv(this, hints[i], 12, Theme.text3, Ui.REGULAR), topLp(3));
+            r.addView(col, new LinearLayout.LayoutParams(0, WRAP, 1));
+
+            View dot = new View(this);
+            r.addView(dot, new LinearLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18)));
+            r.setTag(dot);
+            rows[i] = r;
+
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(MATCH, WRAP);
+            rlp.topMargin = Ui.dp(this, i == 0 ? 14 : 8);
+            c.addView(r, rlp);
+
+            r.setOnClickListener(v -> {
+                selected[0] = idx;
+                paintStrictRows(rows, selected[0]);
+            });
+        }
+        paintStrictRows(rows, 0);
+
+        final Sheet sheet = new Sheet(this, overlayHost);
+        TextView confirm = accentButton("开启锁定");
+        confirm.setOnClickListener(v -> {
+            int dd = days[selected[0]];
+            AppConfig.enableStrict(this, dd);
+            sheet.dismiss();
+            toast("严格模式已开启：锁定 " + dd + " 天");
+            showTab(tab);
+            if (!isAdminActive()) sheetAdminSuggest();
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 54));
+        clp.topMargin = Ui.dp(this, 16);
+        c.addView(confirm, clp);
+
+        TextView cancel = Ui.tv(this, "再想想", 14, Theme.text2, Ui.MEDIUM);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 6));
+        cancel.setOnClickListener(v -> sheet.dismiss());
+        c.addView(cancel);
+
+        sheet.show(c);
+    }
+
+    private void paintStrictRows(LinearLayout[] rows, int selected) {
+        for (int i = 0; i < rows.length; i++) {
+            boolean sel = i == selected;
+            rows[i].setBackground(sel
+                    ? Ui.roundStroke(Theme.accentSoft, Theme.accentEdge, 16, this)
+                    : Ui.roundStroke(Theme.card2, Theme.cardStroke, 16, this));
+            View dot = (View) rows[i].getTag();
+            dot.setBackground(sel ? Ui.circle(Theme.accent, this) : Ui.circleStroke(Theme.card2, Theme.stroke, this));
+        }
+    }
+
+    private void sheetAdminSuggest() {
+        LinearLayout c = column(0, 0, 0, 0);
+        c.addView(Ui.tv(this, "再加一道防线？", 20, Theme.text, Ui.HEAVY));
+        TextView d = Ui.tv(this, "开启「防卸载保护」后，卸载他律之前必须先关闭设备管理员，多一道犹豫的机会。",
+                13.5f, Theme.text2, Ui.REGULAR);
+        d.setLineSpacing(Ui.dp(this, 5), 1f);
+        c.addView(d, topLp(10));
+
+        final Sheet sheet = new Sheet(this, overlayHost);
+        TextView go = accentButton("去开启");
+        go.setOnClickListener(v -> {
+            sheet.dismiss();
+            enableAdmin();
+        });
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 54));
+        glp.topMargin = Ui.dp(this, 18);
+        c.addView(go, glp);
+
+        TextView cancel = Ui.tv(this, "以后再说", 14, Theme.text2, Ui.MEDIUM);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 6));
+        cancel.setOnClickListener(v -> sheet.dismiss());
+        c.addView(cancel);
+
+        sheet.show(c);
+    }
+
+    private void openAppRuleSheet(final String pkg) {
+        final String name = AppConfig.appName(this, pkg);
+        LinearLayout c = column(0, 0, 0, 0);
+        c.addView(Ui.tv(this, name + " · 单独规则", 20, Theme.text, Ui.HEAVY));
+        TextView d = Ui.tv(this, "只想给这个 App 定不同的时长？0 表示跟随全局设置。", 13.5f, Theme.text2, Ui.REGULAR);
+        c.addView(d, topLp(8));
+
+        LinearLayout board = column(0, 0, 0, 0);
+        board.setBackground(Ui.roundStroke(Theme.card2, Theme.cardStroke, 18, this));
+        board.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4));
+
+        // 每日上限
+        LinearLayout r1 = row();
+        r1.setGravity(Gravity.CENTER_VERTICAL);
+        r1.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
+        LinearLayout c1 = column(0, 0, 0, 0);
+        c1.addView(Ui.tv(this, "每日上限", 14.5f, Theme.text, Ui.MEDIUM));
+        c1.addView(Ui.tv(this, "全局 " + AppConfig.dailyMin(this) + " 分钟", 12, Theme.text3, Ui.REGULAR), topLp(3));
+        r1.addView(c1, new LinearLayout.LayoutParams(0, WRAP, 1));
+        Ui.StepBox b1 = Ui.stepper(this);
+        Ui.bindStepper(b1, AppConfig.appDaily(this, pkg), 0, 180, 5,
+                v -> v <= 0 ? "跟随全局" : v + " 分钟",
+                v -> AppConfig.setAppDaily(this, pkg, v));
+        r1.addView(b1.row);
+        board.addView(r1);
+        board.addView(Ui.divider(this));
+
+        // 单次上限
+        LinearLayout r2 = row();
+        r2.setGravity(Gravity.CENTER_VERTICAL);
+        r2.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
+        LinearLayout c2 = column(0, 0, 0, 0);
+        c2.addView(Ui.tv(this, "单次上限", 14.5f, Theme.text, Ui.MEDIUM));
+        c2.addView(Ui.tv(this, "全局 " + AppConfig.sessionMin(this) + " 分钟", 12, Theme.text3, Ui.REGULAR), topLp(3));
+        r2.addView(c2, new LinearLayout.LayoutParams(0, WRAP, 1));
+        Ui.StepBox b2 = Ui.stepper(this);
+        Ui.bindStepper(b2, AppConfig.appSession(this, pkg), 0, 30, 1,
+                v -> v <= 0 ? "跟随全局" : v + " 分钟",
+                v -> AppConfig.setAppSession(this, pkg, v));
+        r2.addView(b2.row);
+        board.addView(r2);
+        c.addView(board, topLp(14));
+
+        final Sheet sheet = new Sheet(this, overlayHost);
+        TextView done = accentButton("完成");
+        done.setOnClickListener(v -> {
+            sheet.dismiss();
+            showTab(tab);
+        });
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 54));
+        dlp.topMargin = Ui.dp(this, 18);
+        c.addView(done, dlp);
+
+        sheet.show(c);
+    }
+
+    private void openCopySheet() {
+        LinearLayout c = column(0, 0, 0, 0);
+        c.addView(Ui.tv(this, "抄写哪句话", 20, Theme.text, Ui.HEAVY));
+        TextView d = Ui.tv(this, "每次解锁前都要一字不差地抄一遍。写一句真正能提醒自己的话，40 字以内。",
+                13.5f, Theme.text2, Ui.REGULAR);
+        d.setLineSpacing(Ui.dp(this, 5), 1f);
+        c.addView(d, topLp(10));
+
+        final EditText input = new EditText(this);
+        input.setBackground(Ui.roundStroke(Theme.card2, Theme.cardStroke, 16, this));
+        input.setTextColor(Theme.text);
+        input.setHintTextColor(Theme.text3);
+        input.setHint("例如：我不是真的想看，我只是想逃避现在。");
+        input.setTextSize(16);
+        input.setPadding(Ui.dp(this, 14), Ui.dp(this, 13), Ui.dp(this, 14), Ui.dp(this, 13));
+        input.setIncludeFontPadding(false);
+        input.setText(AppConfig.copyText(this));
+        input.setSelection(input.getText().length());
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
+        c.addView(input, topLp(14));
+
+        final Sheet sheet = new Sheet(this, overlayHost);
+        TextView save = accentButton("保存这句话");
+        save.setOnClickListener(v -> {
+            AppConfig.setCopyText(this, input.getText().toString());
+            sheet.dismiss();
+            showTab(tab);
+            toast("已保存");
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 54));
+        slp.topMargin = Ui.dp(this, 18);
+        c.addView(save, slp);
+
+        sheet.show(c);
+        input.postDelayed(() -> {
+            try {
+                input.requestFocus();
+                getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+            } catch (Exception ignored) {
+            }
+        }, 260);
+    }
+
+    private void openAccessibilitySheet() {
+        LinearLayout c = column(0, 0, 0, 0);
+        c.addView(Ui.tv(this, "开启无障碍守护", 20, Theme.text, Ui.HEAVY));
+        String[] steps = {
+                "在打开的系统设置里找到「他律」，点进去",
+                "打开「他律」的无障碍开关，确认授权",
+                "如果开关是灰的：到 系统设置 → 应用 → 他律 → 右上角 ⋮ → 允许受限设置，再回来打开",
+                "回到他律，首页状态会变成「守护中」"
+        };
+        for (int i = 0; i < steps.length; i++) {
+            LinearLayout r = row();
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(MATCH, WRAP);
+            rlp.topMargin = Ui.dp(this, i == 0 ? 14 : 10);
+            TextView num = Ui.pillText(this, String.valueOf(i + 1), Theme.accent, Theme.accentSoft);
+            num.setMinWidth(Ui.dp(this, 24));
+            r.addView(num);
+            TextView t = Ui.tv(this, steps[i], 13.5f, Theme.text2, Ui.REGULAR);
+            t.setLineSpacing(Ui.dp(this, 4), 1f);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, WRAP, 1);
+            tlp.setMargins(Ui.dp(this, 10), 0, 0, 0);
+            r.addView(t, tlp);
+            c.addView(r, rlp);
+        }
+
+        final Sheet sheet = new Sheet(this, overlayHost);
+        TextView go = accentButton("去设置");
+        go.setOnClickListener(v -> {
+            sheet.dismiss();
+            openAccessibilitySettings();
+        });
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 54));
+        glp.topMargin = Ui.dp(this, 20);
+        c.addView(go, glp);
+
+        sheet.show(c);
+    }
+
+    // ------------------------------------------------------------ 系统设置跳转
+
+    private void openAccessibilitySettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        } catch (Exception e) {
+            toast("请到 系统设置 → 无障碍 里开启他律");
+        }
+    }
+
+    private void requestIgnoreBattery() {
+        try {
+            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception e2) {
+                toast("请手动在电池设置里允许他律后台运行");
+            }
+        }
+    }
+
+    private void confirmAdmin() {
+        LinearLayout c = column(0, 0, 0, 0);
+        c.addView(Ui.tv(this, "防卸载保护", 20, Theme.text, Ui.HEAVY));
+        TextView d = Ui.tv(this, "开启后，卸载他律前必须先关闭设备管理员。它不会控制你的手机，只是让卸载这件事多一道犹豫。",
+                13.5f, Theme.text2, Ui.REGULAR);
+        d.setLineSpacing(Ui.dp(this, 5), 1f);
+        c.addView(d, topLp(10));
+
+        final Sheet sheet = new Sheet(this, overlayHost);
+        TextView go = accentButton("启用");
+        go.setOnClickListener(v -> {
+            sheet.dismiss();
+            enableAdmin();
+        });
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 54));
+        glp.topMargin = Ui.dp(this, 18);
+        c.addView(go, glp);
+
+        TextView cancel = Ui.tv(this, "不需要", 14, Theme.text2, Ui.MEDIUM);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 6));
+        cancel.setOnClickListener(v -> sheet.dismiss());
+        c.addView(cancel);
+
+        sheet.show(c);
+    }
+
+    private void enableAdmin() {
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
+            ComponentName cn = new ComponentName(this, GuardAdmin.class);
+            if (dpm != null && dpm.isAdminActive(cn)) {
+                toast("防卸载保护已经开启");
+                return;
+            }
+            Intent i = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
+            i.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, cn);
+            i.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                    "开启后，卸载他律前需要先关闭设备管理员，多一道犹豫的机会。");
+            startActivity(i);
+        } catch (Exception e) {
+            toast("无法打开设备管理员设置");
+        }
+    }
+
+    private boolean isIgnoringBattery() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean isAdminActive() {
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
+            return dpm != null && dpm.isAdminActive(new ComponentName(this, GuardAdmin.class));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean hasNotifPermission() {
+        if (Build.VERSION.SDK_INT < 33) return true;
+        return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    // ------------------------------------------------------------ 小组件
+
+    private ScrollView scroll() {
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        sv.setBackgroundColor(Theme.bg);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        sv.setClipToPadding(false);
+        return sv;
+    }
+
+    private LinearLayout column(int l, int t, int r, int b) {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setPadding(Ui.dp(this, l), Ui.dp(this, t), Ui.dp(this, r), Ui.dp(this, b));
+        return v;
+    }
+
+    private LinearLayout row() {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.HORIZONTAL);
+        return v;
+    }
+
+    private LinearLayout card() {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setBackground(Ui.roundStroke(Theme.card, Theme.cardStroke, 24, this));
+        v.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 16));
+        return v;
+    }
+
+    private void addCard(LinearLayout page, LinearLayout card, int topDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        lp.topMargin = Ui.dp(this, topDp);
+        page.addView(card, lp);
+    }
+
+    private TextView sectionLabel(String s) {
+        TextView v = Ui.tv(this, s, 12.5f, Theme.text3, Ui.MEDIUM);
+        v.setLetterSpacing(0.06f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        lp.topMargin = Ui.dp(this, 22);
+        lp.bottomMargin = Ui.dp(this, 9);
+        lp.leftMargin = Ui.dp(this, 4);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    private LinearLayout.LayoutParams topLp(int dp) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(MATCH, WRAP);
+        p.topMargin = Ui.dp(this, dp);
+        return p;
+    }
+
+    private LinearLayout.LayoutParams weight(float w) {
+        return new LinearLayout.LayoutParams(0, WRAP, w);
+    }
+
+    private LinearLayout.LayoutParams lpMargins(int w, int h, float weight, int l, int t, int r, int b) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, h, weight);
+        p.setMargins(Ui.dp(this, l), Ui.dp(this, t), Ui.dp(this, r), Ui.dp(this, b));
+        return p;
+    }
+
+    private View inCardDivider(int topDp, int bottomDp) {
+        View v = Ui.divider(this);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(MATCH, Math.max(1, Ui.dp(this, 1)));
+        p.topMargin = Ui.dp(this, topDp);
+        p.bottomMargin = Ui.dp(this, bottomDp);
+        v.setLayoutParams(p);
+        return v;
+    }
+
+    private View topLpDivider(int dp) {
+        View wrap = new View(this);
+        wrap.setLayoutParams(new LinearLayout.LayoutParams(MATCH, Ui.dp(this, dp)));
+        return wrap;
+    }
+
+    private LinearLayout statCol(String label, String value) {
+        LinearLayout col = column(0, 0, 0, 0);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.addView(Ui.tv(this, value, 15.5f, Theme.text, Ui.MEDIUM));
+        col.addView(Ui.tv(this, label, 11.5f, Theme.text3, Ui.REGULAR), topLp(4));
+        return col;
+    }
+
+    private View statDivider() {
+        View v = new View(this);
+        v.setBackgroundColor(Theme.cardStroke);
+        v.setLayoutParams(new LinearLayout.LayoutParams(Math.max(1, Ui.dp(this, 1)), Ui.dp(this, 26)));
+        return v;
+    }
+
+    private LinearLayout miniCard(String label, String value, String hint) {
+        LinearLayout v = card();
+        v.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
+        v.addView(Ui.tv(this, label, 12, Theme.text3, Ui.REGULAR));
+        v.addView(Ui.tv(this, value, 23, Theme.text, Ui.HEAVY), topLp(6));
+        v.addView(Ui.tv(this, hint, 11, Theme.text3, Ui.REGULAR), topLp(4));
+        return v;
+    }
+
+    private LinearLayout stepperRow(String title, String sub, int value, int min, int max, int step,
+                                    String suffix, boolean editable, Ui.IntSetter setter) {
+        LinearLayout r = row();
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, Ui.dp(this, 13), 0, Ui.dp(this, 13));
+
+        LinearLayout col = column(0, 0, 0, 0);
+        col.addView(Ui.tv(this, title, 15, Theme.text, Ui.MEDIUM));
+        TextView s = Ui.tv(this, sub, 12, Theme.text3, Ui.REGULAR);
+        s.setLineSpacing(Ui.dp(this, 3), 1f);
+        col.addView(s, topLp(4));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP, 1);
+        clp.setMargins(0, 0, Ui.dp(this, 8), 0);
+        r.addView(col, clp);
+
+        Ui.StepBox box = Ui.stepper(this);
+        Ui.bindStepper(box, value, min, max, step, v -> v + suffix, setter);
+        if (!editable) {
+            box.setEnabled(false, false);
+            box.value.setAlpha(0.5f);
+            box.row.setAlpha(0.55f);
+        }
+        r.addView(box.row);
+        return r;
+    }
+
+    private LinearLayout taskBlock(String title, String sub, boolean enabled, String valueText,
+                                   int min, int max, int step, String suffix, boolean strict,
+                                   Ui.IntSetter toggle, Ui.IntSetter setter) {
+        LinearLayout block = column(0, 0, 0, 0);
+        block.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
+
+        LinearLayout top = row();
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout col = column(0, 0, 0, 0);
+        col.addView(Ui.tv(this, title, 15, Theme.text, Ui.MEDIUM));
+        col.addView(Ui.tv(this, sub, 12, Theme.text3, Ui.REGULAR), topLp(4));
+        top.addView(col, new LinearLayout.LayoutParams(0, WRAP, 1));
+
+        Switch sw = new Switch(this);
+        Ui.switchTint(sw);
+        sw.setChecked(enabled);
+        sw.setEnabled(!strict);
+        if (strict) sw.setAlpha(0.5f);
+        sw.setOnCheckedChangeListener((b, checked) -> {
+            toggle.set(checked ? 1 : 0);
+            b.post(this::rebuild);
+        });
+        top.addView(sw);
+        block.addView(top);
+
+        if (enabled) {
+            LinearLayout sr = row();
+            sr.setGravity(Gravity.CENTER_VERTICAL);
+            sr.setPadding(0, Ui.dp(this, 8), 0, 0);
+            sr.addView(Ui.tv(this, title.equals("算术题") ? "题目数量" : "坚持时长", 12.5f, Theme.text3, Ui.REGULAR),
+                    new LinearLayout.LayoutParams(0, WRAP, 1));
+            Ui.StepBox box = Ui.stepper(this);
+            Ui.bindStepper(box, Integer.parseInt(valueText.replaceAll("[^0-9]", "")), min, max, step,
+                    v -> v + suffix, setter);
+            if (strict) {
+                box.setEnabled(false, false);
+                box.row.setAlpha(0.55f);
+            }
+            sr.addView(box.row);
+            block.addView(sr);
+        }
+        return block;
+    }
+
+    private LinearLayout stateRow(String title, String sub, String action, boolean ok, Runnable onClick) {
+        LinearLayout r = row();
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, Ui.dp(this, 13), 0, Ui.dp(this, 13));
+
+        LinearLayout col = column(0, 0, 0, 0);
+        col.addView(Ui.tv(this, title, 15, Theme.text, Ui.MEDIUM));
+        TextView s = Ui.tv(this, sub, 12, Theme.text3, Ui.REGULAR);
+        s.setLineSpacing(Ui.dp(this, 3), 1f);
+        col.addView(s, topLp(4));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP, 1);
+        clp.setMargins(0, 0, Ui.dp(this, 10), 0);
+        r.addView(col, clp);
+
+        TextView pill = Ui.tv(this, action, 12.5f, ok ? Theme.accent : Theme.onAccent, Ui.MEDIUM);
+        pill.setGravity(Gravity.CENTER);
+        pill.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
+        if (ok) {
+            pill.setBackground(Ui.pill(Theme.accentSoft, this));
+        } else {
+            pill.setBackground(Ui.rippleRound(Theme.accent, 100, Theme.alpha(0xFFFFFFFF, 0.25f), this));
+            pill.setOnClickListener(v -> onClick.run());
+        }
+        r.addView(pill);
+        return r;
+    }
+
+    private TextView accentButton(String label) {
+        TextView b = Ui.tv(this, label, 16, Theme.onAccent, Ui.MEDIUM);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(Ui.rippleRound(Theme.accent, 100, Theme.alpha(0xFFFFFFFF, 0.25f), this));
+        return b;
+    }
+
+    private EditText sheetInput(String hint) {
+        EditText e = new EditText(this);
+        e.setBackground(Ui.roundStroke(Theme.card2, Theme.cardStroke, 14, this));
+        e.setTextColor(Theme.text);
+        e.setHintTextColor(Theme.text3);
+        e.setHint(hint);
+        e.setTextSize(15.5f);
+        e.setPadding(Ui.dp(this, 14), Ui.dp(this, 13), Ui.dp(this, 14), Ui.dp(this, 13));
+        e.setIncludeFontPadding(false);
+        e.setSingleLine(true);
+        e.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        return e;
+    }
+
+    private int rawAccent(int idx) {
+        return Theme.dark ? Theme.darkAccent(idx) : Theme.lightAccent(idx);
+    }
+
+    private Drawable loadIcon(String pkg) {
+        try {
+            return getPackageManager().getApplicationIcon(pkg);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+    }
+}
