@@ -190,8 +190,11 @@ public class GuardService extends AccessibilityService {
             return;
         }
 
-        // 自检页已经在路上 / 正在显示，别重复拉起
-        if (pkg.equals(gatePkg) && (GateActivity.isActive() || now - gateLaunchedAt < GATE_LAUNCH_GRACE)) {
+        // 关卡页面正在显示：交给它自己处理，别再盖上浮层
+        if (GateActivity.isActive() && pkg.equals(gatePkg)) return;
+
+        // 关卡已经在路上，别重复拉起
+        if (pkg.equals(gatePkg) && now - gateLaunchedAt < GATE_LAUNCH_GRACE) {
             showPreparing(pkg);
             return;
         }
@@ -272,6 +275,17 @@ public class GuardService extends AccessibilityService {
         if (overlay != null && overlayPkg != null && !overlayPkg.equals(foregroundPkg)
                 && !foregroundPkg.equals(getPackageName())) {
             hideOverlay();
+        }
+
+        // 「正在打开他律」的浮层如果没有等到关卡页面（被系统拦了、或者用户切了回来），
+        // 过一会儿得自己收掉，否则会一直卡在那一层。
+        if (overlay != null && overlay.getMode() == LockOverlay.MODE_PREPARE
+                && !GateActivity.isActive()
+                && now - gateLaunchedAt > GATE_LAUNCH_GRACE
+                && isBlocked(foregroundPkg)) {
+            hideOverlay();
+            handleBlocked(foregroundPkg);
+            return;
         }
 
         boolean inFront = overlay == null && sessionPkg != null

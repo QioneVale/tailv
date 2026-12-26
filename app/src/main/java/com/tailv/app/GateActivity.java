@@ -80,8 +80,8 @@ public class GateActivity extends Activity {
         super.onCreate(savedInstanceState);
         Theme.applyWindow(this);
 
-        pkg = getIntent() == null ? "" : String.valueOf(getIntent().getStringExtra(EXTRA_PKG));
-        if (pkg == null) pkg = "";
+        String extra = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_PKG);
+        pkg = extra == null ? "" : extra;
         appName = pkg.isEmpty() ? "这个 App" : AppConfig.appName(this, pkg);
 
         buildRoot();
@@ -92,11 +92,12 @@ public class GateActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        String p = intent == null ? "" : String.valueOf(intent.getStringExtra(EXTRA_PKG));
-        if (p != null && !p.isEmpty()) {
-            pkg = p;
-            appName = AppConfig.appName(this, pkg);
-        }
+        String p = intent == null ? null : intent.getStringExtra(EXTRA_PKG);
+        if (p == null || p.isEmpty()) return;
+        // 还是在为同一个 App 解锁：保持当前进行到一半的关卡，不从头再来
+        if (p.equals(pkg) && started) return;
+        pkg = p;
+        appName = AppConfig.appName(this, pkg);
         startFlow();
     }
 
@@ -194,7 +195,10 @@ public class GateActivity extends Activity {
         setContentView(root);
     }
 
+    private boolean started = false;
+
     private void startFlow() {
+        started = true;
         handler.removeCallbacksAndMessages(null);
         granted = false;
         stage = STAGE_COOLDOWN;
