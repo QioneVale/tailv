@@ -147,7 +147,7 @@ public final class AppConfig {
     public static void setCopyText(Context c, String v) {
         String s = v == null ? "" : v.trim();
         if (s.isEmpty()) s = DEF_COPY;
-        if (s.length() > 60) s = s.substring(0, 60);
+        if (s.length() > 30) s = s.substring(0, 30);
         sp(c).edit().putString("copy_text", s).apply();
     }
 
@@ -232,28 +232,6 @@ public final class AppConfig {
                 .putBoolean("strict", true)
                 .putLong("strict_until", System.currentTimeMillis() + days * DAY_MS)
                 .apply();
-    }
-
-    // ------------------------------------------------------------ 解锁授权（GateActivity → GuardService）
-
-    public static void requestGrant(Context c, String pkg, long ms) {
-        sp(c).edit()
-                .putString("grant_pkg", pkg)
-                .putLong("grant_ms", ms)
-                .putLong("grant_seq", System.nanoTime())
-                .apply();
-    }
-
-    public static long grantSeq(Context c) {
-        return sp(c).getLong("grant_seq", 0L);
-    }
-
-    public static String grantPkg(Context c) {
-        return sp(c).getString("grant_pkg", "");
-    }
-
-    public static long grantMs(Context c) {
-        return sp(c).getLong("grant_ms", 0L);
     }
 
     // ------------------------------------------------------------ 额度计算

@@ -89,7 +89,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        Foreground.enter();
         if (AppConfig.guardOn(this)) KeeperService.start(this);
         else stopService(new Intent(this, KeeperService.class));
         showTab(tab);
@@ -99,7 +98,6 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        Foreground.leave();
         handler.removeCallbacks(ticker);
         super.onPause();
     }
@@ -718,13 +716,13 @@ public class MainActivity extends Activity {
         TextView tsub = Ui.tv(this, "可以多选，按顺序全部完成才会放行。", 12, Theme.text3, Ui.REGULAR);
         tasksCard.addView(tsub, topLp(4));
 
-        // 抄写
+        // 拼句子（抄写的替代玩法，不需要输入法）
         tasksCard.addView(topLpDivider(14));
         LinearLayout copyRow = row();
         copyRow.setGravity(Gravity.CENTER_VERTICAL);
         copyRow.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 4));
         LinearLayout copyCol = column(0, 0, 0, 0);
-        copyCol.addView(Ui.tv(this, "抄写一句话", 15, Theme.text, Ui.MEDIUM));
+        copyCol.addView(Ui.tv(this, "拼一句话", 15, Theme.text, Ui.MEDIUM));
         TextView quoteShow = Ui.tv(this, "「" + AppConfig.copyText(this) + "」", 12, Theme.text3, Ui.REGULAR);
         quoteShow.setMaxLines(1);
         quoteShow.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -742,7 +740,7 @@ public class MainActivity extends Activity {
         copyRow.addView(copySw);
         tasksCard.addView(copyRow);
 
-        TextView editQuote = Ui.tv(this, "改一改要抄的句子", 12.5f, Theme.accent, Ui.MEDIUM);
+        TextView editQuote = Ui.tv(this, "改一改要拼的句子", 12.5f, Theme.accent, Ui.MEDIUM);
         editQuote.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 10));
         if (!strict) editQuote.setOnClickListener(v -> openCopySheet());
         else editQuote.setVisibility(View.GONE);
@@ -875,7 +873,7 @@ public class MainActivity extends Activity {
         return mins + " 分 " + secs + " 秒";
     }
 
-    // ------------------------------------------------------------ 底部面板：暂停 / 严格 / 单 App 规则 / 抄写句子 / 引导
+    // ------------------------------------------------------------ 底部面板：暂停 / 严格 / 单 App 规则 / 拼句子 / 引导
 
     private void openPauseSheet() {
         final String phrase = "我要放弃今天的自控";
@@ -1125,8 +1123,8 @@ public class MainActivity extends Activity {
 
     private void openCopySheet() {
         LinearLayout c = column(0, 0, 0, 0);
-        c.addView(Ui.tv(this, "抄写哪句话", 20, Theme.text, Ui.HEAVY));
-        TextView d = Ui.tv(this, "每次解锁前都要一字不差地抄一遍。写一句真正能提醒自己的话，40 字以内。",
+        c.addView(Ui.tv(this, "要用哪句话", 20, Theme.text, Ui.HEAVY));
+        TextView d = Ui.tv(this, "每次解锁前都要按顺序把这句话拼出来。写一句真正能提醒自己的话，30 字以内。",
                 13.5f, Theme.text2, Ui.REGULAR);
         d.setLineSpacing(Ui.dp(this, 5), 1f);
         c.addView(d, topLp(10));

@@ -65,14 +65,7 @@ public class AppPickerActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        Foreground.enter();
         refreshFilter(query);
-    }
-
-    @Override
-    protected void onPause() {
-        Foreground.leave();
-        super.onPause();
     }
 
     private void loadApps() {

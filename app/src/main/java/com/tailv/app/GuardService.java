@@ -7,6 +7,7 @@ import android.graphics.PixelFormat;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.WindowManager;
@@ -14,44 +15,95 @@ import android.view.accessibility.AccessibilityEvent;
 import android.widget.Toast;
 
 /**
- * 守护核心：用无障碍事件识别前台 App，累计真实观看时长，并在打开被拦截的 App 时
- * 先拉起「先完成一件事」页面（GateActivity）；到点休息或额度用尽时盖一层全屏提醒。
+ * 守护核心。
+ *
+ * 工作方式：
+ *  - 无障碍事件只用来识别「前台是哪个 App」；
+ *  - 一旦打开被锁的 App，立刻把 App 切回桌面（同时切断视频声音），
+ *    再用无障碍浮层 {@link LockOverlay} 盖住整屏，在浮层里完成整套「先完成一件事」→ 领取时长；
+ *  - 领取后浮层消失，并把原来的 App 拉回前台，开始计时；
+ *  - 单次到点 → 强制休息浮层 + 切回桌面；每日额度用完 → 「今天到此为止」浮层。
+ *
+ * 全部交互都在同一个浮层窗口里，不依赖后台启动 Activity，也不会出现界面来回闪的情况。
  */
 public class GuardService extends AccessibilityService {
 
     public static volatile boolean running = false;
 
-    private static final long TICK_MS = 1000L;
-    private static final long GATE_LAUNCH_GRACE = 1800L;
-
     public static boolean isRunning() {
         return running;
     }
 
+    private static final long TICK_MS = 1000L;
+    private static final long QUIET_MS = 1500L;
+
     private Handler handler;
     private WindowManager wm;
+    private PowerManager power;
 
-    private LockOverlay overlay;
-    private String overlayPkg;
+    /** 当前显示中的浮层面板（null = 没有）。 */
+    private LockOverlay panel;
+    private String panelPkg;
 
-    private String foregroundPkg;
+    /** 最近一次真正的前台包名（含桌面、其他 App）。 */
+    private String foregroundPkg = "";
+
+    /** 本次已经领取的观看会话。 */
     private String sessionPkg;
     private long sessionEnd;
-    private long restUntil;
-    private String gatePkg;
-    private long gateLaunchedAt;
-    private long lastGrantSeq;
 
+    /** 强制休息截止时间（elapsedRealtime），0 = 没有在休息。 */
+    private long restUntil;
+
+    /** 计时累加器：只有「在看被锁 App」时才累加。 */
     private String accPkg;
     private long accMs;
     private long lastTick;
+    private long quietUntil;
 
-    private final LockOverlay.Callback overlayCb = new LockOverlay.Callback() {
+    // ------------------------------------------------------------ 面板回调
+
+    // 面板里的点击都在下一帧处理：避免在浮层自己派发点击事件的途中把它从窗口里移除
+    private final LockOverlay.Listener panelListener = new LockOverlay.Listener() {
+        @Override
+        public void onGrant(long ms) {
+            final String p = panelPkg;
+            post(() -> grantSession(p, ms));
+        }
+
+        @Override
+        public void onDecline() {
+            post(() -> {
+                hidePanel();
+                goHome();
+            });
+        }
+
+        @Override
+        public void onFinish() {
+            post(GuardService.this::hidePanel);
+        }
+
+        @Override
+        public void onOpenApp() {
+            post(() -> {
+                hidePanel();
+                openMain();
+            });
+        }
+
         @Override
         public void onHome() {
-            goHome();
+            post(() -> {
+                hidePanel();
+                goHome();
+            });
         }
     };
+
+    private void post(Runnable r) {
+        if (handler != null) handler.post(r);
+    }
 
     private final Runnable ticker = new Runnable() {
         @Override
@@ -61,12 +113,16 @@ public class GuardService extends AccessibilityService {
         }
     };
 
+    // ------------------------------------------------------------ 生命周期
+
     @Override
     public void onCreate() {
         super.onCreate();
         Theme.load(this);
         handler = new Handler(Looper.getMainLooper());
         wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+        power = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        lastTick = SystemClock.elapsedRealtime();
     }
 
     @Override
@@ -74,8 +130,6 @@ public class GuardService extends AccessibilityService {
         super.onServiceConnected();
         running = true;
         AppConfig.setSetupDone(this, true);
-        lastGrantSeq = AppConfig.grantSeq(this);
-        lastTick = SystemClock.elapsedRealtime();
         lastTick = SystemClock.elapsedRealtime();
         if (handler != null) {
             handler.removeCallbacks(ticker);
@@ -88,21 +142,30 @@ public class GuardService extends AccessibilityService {
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (!running || event == null) return;
         if (event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+
         CharSequence cs = event.getPackageName();
         if (cs == null) return;
         String pkg = cs.toString();
         if (isTransient(pkg)) return;
 
-        // 自己包名的事件有两种：真正的他律页面，或者我们加的浮层。
-        // 只有真正的页面才认为「用户离开了原来的 App」；浮层事件直接忽略，免得把提醒层关掉。
+        CharSequence cns = event.getClassName();
+        String cls = cns == null ? "" : cns.toString();
+
+        // 自己包名的事件分两种：真正的他律页面，或者我们加的浮层窗口。
+        // 浮层事件必须忽略 —— 之前「一闪一闪」正是因为把它错当成了「用户切到了他律」。
         if (pkg.equals(getPackageName())) {
-            CharSequence ccs = event.getClassName();
-            String cls = ccs == null ? "" : ccs.toString();
-            boolean ourPage = Foreground.isOurs() || cls.startsWith("com.tailv.app.");
-            if (ourPage) {
-                flushUsage();
-                foregroundPkg = pkg;
-                hideOverlay();
+            boolean overlayWindow = cls.contains("LockOverlay") || cls.equals("android.widget.Toast");
+            if (!overlayWindow) {
+                boolean ownPage = cls.equals(MainActivity.class.getName())
+                        || cls.equals(AppPickerActivity.class.getName())
+                        || cls.endsWith("Activity");
+                if (ownPage) {
+                    if (panel != null) {
+                        hidePanel();
+                        flushUsage();
+                    }
+                    foregroundPkg = pkg;
+                }
             }
             return;
         }
@@ -130,11 +193,10 @@ public class GuardService extends AccessibilityService {
         running = false;
         if (handler != null) handler.removeCallbacks(ticker);
         flushUsage();
-        hideOverlay();
+        hidePanel();
         sessionPkg = null;
         sessionEnd = 0;
         restUntil = 0;
-        gatePkg = null;
     }
 
     /** 系统窗口是瞬时的，不算「用户离开了 App」。 */
@@ -143,8 +205,10 @@ public class GuardService extends AccessibilityService {
     }
 
     private boolean isBlocked(String pkg) {
-        return pkg != null && AppConfig.blocked(this).contains(pkg);
+        return pkg != null && !pkg.isEmpty() && AppConfig.blocked(this).contains(pkg);
     }
+
+    // ------------------------------------------------------------ 前台变化
 
     private void onForegroundChanged(String pkg) {
         boolean changed = !pkg.equals(foregroundPkg);
@@ -152,107 +216,106 @@ public class GuardService extends AccessibilityService {
             flushUsage();
             foregroundPkg = pkg;
         }
-        applyGrantIfAny();
 
-        // 自己的界面（主界面 / 自检页 / 添加页）在最前面：收起提醒层
-        if (pkg.equals(getPackageName())) {
-            hideOverlay();
-            return;
-        }
-        if (!AppConfig.guardOn(this) || !isBlocked(pkg)) {
-            hideOverlay();
-            return;
-        }
-        if (changed || overlay != null || sessionPkg == null) handleBlocked(pkg);
+        // 面板是模态的：它在屏幕上的时候，下面的任何窗口变化都不做拦截判定。
+        if (panel != null) return;
+
+        if (!AppConfig.guardOn(this) || !isBlocked(pkg)) return;
+        handleBlocked(pkg);
     }
 
     private void handleBlocked(String pkg) {
         long now = SystemClock.elapsedRealtime();
 
+        // 有有效会话：正常放行
+        if (pkg.equals(sessionPkg) && now < sessionEnd) return;
+
         if (pkg.equals(sessionPkg)) {
-            if (now < sessionEnd) {
-                hideOverlay();
-                return;
-            }
             sessionPkg = null;
             sessionEnd = 0;
         }
-
         flushUsage();
 
+        // 还在强制休息
         if (restUntil > now) {
             showRest(pkg, restUntil - now);
             return;
         }
 
+        // 今日额度用完
         if (AppConfig.grantableMs(this, pkg) < 60000L) {
             showBudget(pkg);
             return;
         }
 
-        // 关卡页面正在显示：交给它自己处理，别再盖上浮层
-        if (GateActivity.isActive() && pkg.equals(gatePkg)) return;
+        showGate(pkg);
+    }
 
-        // 关卡已经在路上，别重复拉起
-        if (pkg.equals(gatePkg) && now - gateLaunchedAt < GATE_LAUNCH_GRACE) {
-            showPreparing(pkg);
+    // ------------------------------------------------------------ 面板
+
+    private void showGate(String pkg) {
+        if (!ensurePanel()) {
+            goHome();
             return;
         }
-        startGate(pkg);
+        panelPkg = pkg;
+        panel.startGate(pkg, AppConfig.appName(this, pkg));
+        // 把被锁的 App 切回后台：既看不到它，也听不到视频的声音
+        goHome();
     }
 
-    private void startGate(String pkg) {
-        long now = SystemClock.elapsedRealtime();
-        sessionPkg = null;
-        sessionEnd = 0;
-        gatePkg = pkg;
-        gateLaunchedAt = now;
-        showPreparing(pkg);
-
-        final String target = pkg;
-        final Intent i = new Intent(this, GateActivity.class);
-        i.putExtra(GateActivity.EXTRA_PKG, pkg);
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
-
-        if (handler != null) {
-            handler.postDelayed(() -> {
-                if (!running || !AppConfig.guardOn(this)) {
-                    hideOverlay();
-                    return;
-                }
-                if (!target.equals(foregroundPkg)) return;
-                try {
-                    startActivity(i);
-                } catch (Exception e) {
-                    hideOverlay();
-                }
-            }, 240);
+    private void showRest(String pkg, long remainMs) {
+        if (!ensurePanel()) {
+            goHome();
+            return;
         }
+        panelPkg = pkg;
+        long total = AppConfig.restMin(this) * 60000L;
+        panel.showRest(pkg, AppConfig.appName(this, pkg), remainMs, total);
+        goHome();
     }
 
-    private void applyGrantIfAny() {
-        long seq = AppConfig.grantSeq(this);
-        if (seq == lastGrantSeq) return;
-        lastGrantSeq = seq;
-        String pkg = AppConfig.grantPkg(this);
-        long ms = AppConfig.grantMs(this);
-        if (pkg == null || pkg.isEmpty() || ms <= 0) return;
-        if (!AppConfig.guardOn(this) || !isBlocked(pkg)) return;
+    private void showBudget(String pkg) {
+        if (!ensurePanel()) {
+            goHome();
+            return;
+        }
+        panelPkg = pkg;
+
+        int limit;
+        if (AppConfig.globalRemainMs(this) <= 0) {
+            limit = AppConfig.dailyMin(this);
+        } else {
+            int own = AppConfig.appDaily(this, pkg);
+            limit = own > 0 ? own : AppConfig.dailyMin(this);
+        }
+        panel.showBudget(pkg, AppConfig.appName(this, pkg), limit);
+        goHome();
+    }
+
+    private void grantSession(String pkg, long ms) {
+        hidePanel();
+        if (pkg == null || pkg.isEmpty()) return;
+
+        long g = Math.min(ms, AppConfig.grantableMs(this, pkg));
+        if (g < 60000L) {
+            showBudget(pkg);
+            return;
+        }
 
         long now = SystemClock.elapsedRealtime();
-        long g = Math.min(ms, AppConfig.grantableMs(this, pkg));
-        if (g < 60000L) return;
-
         sessionPkg = pkg;
         sessionEnd = now + g;
         restUntil = 0;
-        gatePkg = null;
         accPkg = null;
         accMs = 0;
         lastTick = now;
-        hideOverlay();
+
+        toast("已获得 " + Math.round(g / 60000.0) + " 分钟，到点会强制休息");
+        launchApp(pkg);
     }
+
+    // ------------------------------------------------------------ 每秒推进
 
     private void tick() {
         if (!running) return;
@@ -261,38 +324,29 @@ public class GuardService extends AccessibilityService {
         lastTick = now;
 
         if (!AppConfig.guardOn(this)) {
-            if (overlay != null) hideOverlay();
+            if (panel != null) hidePanel();
             sessionPkg = null;
             sessionEnd = 0;
-            restUntil = 0;
-            gatePkg = null;
+            flushUsage();
             return;
         }
 
-        applyGrantIfAny();
-
-        // 提醒层只在「被拦截的 App 或自己的界面」上方才有意义
-        if (overlay != null && overlayPkg != null && !overlayPkg.equals(foregroundPkg)
-                && !foregroundPkg.equals(getPackageName())) {
-            hideOverlay();
-        }
-
-        // 「正在打开他律」的浮层如果没有等到关卡页面（被系统拦了、或者用户切了回来），
-        // 过一会儿得自己收掉，否则会一直卡在那一层。
-        if (overlay != null && overlay.getMode() == LockOverlay.MODE_PREPARE
-                && !GateActivity.isActive()
-                && now - gateLaunchedAt > GATE_LAUNCH_GRACE
-                && isBlocked(foregroundPkg)) {
-            hideOverlay();
-            handleBlocked(foregroundPkg);
+        // 锁屏：暂停计费，收起面板；会话按绝对时间继续走（回来还剩多少算多少）
+        if (power != null && !power.isInteractive()) {
+            if (panel != null) hidePanel();
+            flushUsage();
             return;
         }
 
-        boolean inFront = overlay == null && sessionPkg != null
-                && sessionPkg.equals(foregroundPkg) && isBlocked(foregroundPkg);
+        // 面板自己负责倒计时，它在的时候不做别的
+        if (panel != null) return;
+
+        if (restUntil > 0 && now >= restUntil) restUntil = 0;
+
+        boolean inFront = sessionPkg != null && sessionPkg.equals(foregroundPkg) && isBlocked(foregroundPkg);
         boolean watching = inFront && now < sessionEnd;
 
-        // 1) 只在真的看着被拦截的 App 时计费
+        // 1) 只在真的看着被锁的 App 时计费
         if (watching) {
             if (accPkg == null || !accPkg.equals(sessionPkg)) {
                 flushUsage();
@@ -303,76 +357,34 @@ public class GuardService extends AccessibilityService {
             if (accMs >= 4000L) flushUsage();
         }
 
-        // 2) 单次时长用完 → 强制休息
+        // 2) 单次到时 → 强制休息
         if (inFront && now >= sessionEnd) {
             String pkg = sessionPkg;
             flushUsage();
             sessionPkg = null;
             sessionEnd = 0;
-            restUntil = now + AppConfig.restMin(this) * 60000L;
-            showRest(pkg, restUntil - now);
-        }
-
-        // 3) 强制休息结束
-        if (restUntil > 0 && now >= restUntil) {
-            restUntil = 0;
-            hideOverlay();
-            if (isBlocked(foregroundPkg)) handleBlocked(foregroundPkg);
-        }
-
-        // 4) 刷新提醒层
-        if (overlay != null) {
-            if (overlay.getMode() == LockOverlay.MODE_REST && restUntil > now) {
-                overlay.updateRest(restUntil - now);
-            } else if (overlay.getMode() == LockOverlay.MODE_BUDGET && overlayPkg != null) {
-                // 跨天重置：额度回来了就把提醒层撤掉
-                if (overlayPkg.equals(foregroundPkg) && AppConfig.grantableMs(this, overlayPkg) >= 60000L) {
-                    hideOverlay();
-                    handleBlocked(overlayPkg);
-                }
-            }
-        }
-    }
-
-    // ------------------------------------------------------------ 提醒层
-
-    private void showPreparing(String pkg) {
-        if (!ensureOverlay()) return;
-        overlayPkg = pkg;
-        overlay.showPreparing(AppConfig.appName(this, pkg));
-    }
-
-    private void showRest(String pkg, long remainMs) {
-        if (!ensureOverlay()) {
-            goHome();
+            long restMs = AppConfig.restMin(this) * 60000L;
+            restUntil = now + restMs;
+            showRest(pkg, restMs);
             return;
         }
-        overlayPkg = pkg;
-        overlay.showRest(AppConfig.appName(this, pkg), remainMs);
+
+        // 3) 兜底：如果前台还是被锁的 App、却没有有效会话（比如刚才的浮层被关掉了），
+        //    重新拦一次。
+        if (now >= quietUntil && isBlocked(foregroundPkg)) {
+            boolean active = sessionPkg != null && sessionPkg.equals(foregroundPkg) && now < sessionEnd;
+            if (!active && now >= restUntil) handleBlocked(foregroundPkg);
+        }
     }
 
-    private void showBudget(String pkg) {
-        if (!ensureOverlay()) {
-            goHome();
-            return;
-        }
-        overlayPkg = pkg;
-        int limit;
-        if (AppConfig.globalRemainMs(this) <= 0) {
-            limit = AppConfig.dailyMin(this);
-        } else {
-            int own = AppConfig.appDaily(this, pkg);
-            limit = own > 0 ? own : AppConfig.dailyMin(this);
-        }
-        overlay.showBudget(AppConfig.appName(this, pkg), limit);
-    }
+    // ------------------------------------------------------------ 窗口
 
-    private boolean ensureOverlay() {
-        if (overlay != null) return true;
+    private boolean ensurePanel() {
+        if (panel != null) return true;
         if (wm == null) wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         if (wm == null) return false;
 
-        LockOverlay v = new LockOverlay(this, overlayCb);
+        LockOverlay p = new LockOverlay(this, panelListener);
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -387,39 +399,65 @@ public class GuardService extends AccessibilityService {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
         try {
-            wm.addView(v, lp);
-            overlay = v;
+            wm.addView(p, lp);
+            panel = p;
             return true;
         } catch (Exception e) {
-            overlay = null;
+            panel = null;
             toast("提醒窗口添加失败，请重新开启无障碍服务");
             return false;
         }
     }
 
-    private void hideOverlay() {
-        if (overlay != null) {
+    private void hidePanel() {
+        if (panel != null) {
             try {
-                wm.removeView(overlay);
+                panel.stop();
             } catch (Exception ignored) {
             }
-            overlay = null;
+            try {
+                wm.removeView(panel);
+            } catch (Exception ignored) {
+            }
+            panel = null;
         }
-        overlayPkg = null;
+        panelPkg = null;
     }
 
+    // ------------------------------------------------------------ 动作
+
     private void goHome() {
+        quietUntil = SystemClock.elapsedRealtime() + QUIET_MS;
+        if (handler == null) return;
+        handler.post(() -> {
+            try {
+                performGlobalAction(GLOBAL_ACTION_HOME);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    private void launchApp(String pkg) {
         try {
-            performGlobalAction(GLOBAL_ACTION_HOME);
-        } catch (Exception ignored) {
+            android.content.pm.PackageManager pm = getPackageManager();
+            Intent i = pm.getLaunchIntentForPackage(pkg);
+            if (i == null) {
+                toast("请手动点一下应用图标");
+                return;
+            }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            startActivity(i);
+        } catch (Exception e) {
+            toast("请手动点一下应用图标");
         }
-        if (handler != null) {
-            handler.postDelayed(() -> {
-                if (overlay != null && foregroundPkg != null
-                        && !isBlocked(foregroundPkg) && !foregroundPkg.equals(getPackageName())) {
-                    hideOverlay();
-                }
-            }, 700L);
+    }
+
+    private void openMain() {
+        try {
+            Intent i = new Intent(this, MainActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            startActivity(i);
+        } catch (Exception ignored) {
         }
     }
 
