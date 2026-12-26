@@ -741,6 +741,7 @@ public class LockOverlay extends FrameLayout {
 
     private void onPrimary() {
         if (mode == MODE_READY) {
+            primary.setEnabled(false);
             long ms = pendingGrantMs > 0 ? pendingGrantMs : AppConfig.grantableMs(ctx, pkg);
             if (ms < 60000L) ms = AppConfig.grantableMs(ctx, pkg);
             if (ms >= 60000L) listener.onGrant(ms);

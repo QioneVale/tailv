@@ -86,9 +86,10 @@ public class GuardService extends AccessibilityService {
 
         @Override
         public void onOpenApp() {
+            // 面板还在屏幕上的时候再 startActivity：有可见窗口，不受后台启动限制
             post(() -> {
-                hidePanel();
                 openMain();
+                postDelayed(GuardService.this::hidePanel, 150);
             });
         }
 
@@ -103,6 +104,10 @@ public class GuardService extends AccessibilityService {
 
     private void post(Runnable r) {
         if (handler != null) handler.post(r);
+    }
+
+    private void postDelayed(Runnable r, long ms) {
+        if (handler != null) handler.postDelayed(r, ms);
     }
 
     private final Runnable ticker = new Runnable() {
@@ -294,11 +299,14 @@ public class GuardService extends AccessibilityService {
     }
 
     private void grantSession(String pkg, long ms) {
-        hidePanel();
-        if (pkg == null || pkg.isEmpty()) return;
+        if (pkg == null || pkg.isEmpty()) {
+            hidePanel();
+            return;
+        }
 
         long g = Math.min(ms, AppConfig.grantableMs(this, pkg));
         if (g < 60000L) {
+            hidePanel();
             showBudget(pkg);
             return;
         }
@@ -311,8 +319,9 @@ public class GuardService extends AccessibilityService {
         accMs = 0;
         lastTick = now;
 
-        toast("已获得 " + Math.round(g / 60000.0) + " 分钟，到点会强制休息");
+        // 趁面板还在屏幕上时把 App 拉回来（有可见窗口，后台启动不受限），随后再收起面板
         launchApp(pkg);
+        postDelayed(this::hidePanel, 160);
     }
 
     // ------------------------------------------------------------ 每秒推进
