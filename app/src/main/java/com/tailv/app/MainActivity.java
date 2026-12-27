@@ -89,8 +89,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (AppConfig.guardOn(this)) KeeperService.start(this);
-        else stopService(new Intent(this, KeeperService.class));
+        if (AppConfig.guardOn(this)) {
+            KeeperService.start(this);
+            Resilience.scheduleWatch(this);
+        } else {
+            stopService(new Intent(this, KeeperService.class));
+            Resilience.cancelWatch(this);
+            Resilience.cancelRestart(this);
+        }
         showTab(tab);
         handler.removeCallbacks(ticker);
         handler.postDelayed(ticker, 1000L);
@@ -225,7 +231,9 @@ public class MainActivity extends Activity {
         heroTop.setGravity(Gravity.CENTER_VERTICAL);
         heroTop.addView(Ui.tv(this, "今日额度", 13, Theme.text2, Ui.MEDIUM),
                 new LinearLayout.LayoutParams(0, WRAP, 1));
-        heroTop.addView(Ui.pillText(this, "单次 " + AppConfig.sessionMin(this) + " 分钟", Theme.text2, Theme.card2));
+        heroTop.addView(Ui.pillText(this, AppConfig.restEnabled(this)
+                ? "单次 " + AppConfig.sessionMin(this) + " 分钟"
+                : "过关后看完为止", Theme.text2, Theme.card2));
         hero.addView(heroTop);
 
         homeRing = new RingView(this);
@@ -239,7 +247,8 @@ public class MainActivity extends Activity {
         stats.setGravity(Gravity.CENTER_VERTICAL);
         stats.addView(statCol("每日额度", AppConfig.dailyMin(this) + " 分钟"), weight(1));
         stats.addView(statDivider());
-        stats.addView(statCol("单次上限", AppConfig.sessionMin(this) + " 分钟"), weight(1));
+        stats.addView(statCol(AppConfig.restEnabled(this) ? "单次上限" : "强制休息",
+                AppConfig.restEnabled(this) ? AppConfig.sessionMin(this) + " 分钟" : "关"), weight(1));
         stats.addView(statDivider());
         stats.addView(statCol("冷静等待", AppConfig.cooldownSec(this) + " 秒"), weight(1));
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(MATCH, WRAP);
@@ -695,34 +704,82 @@ public class MainActivity extends Activity {
                 AppConfig.dailyMin(this), 5, 180, 5, " 分钟", !strict,
                 v -> AppConfig.setDailyMin(this, v)));
         rules.addView(Ui.divider(this));
-        rules.addView(stepperRow("单次上限", "每次申请最多连续看多久，到点强制休息",
+        rules.addView(stepperRow("单次上限", "打开「强制休息」时才生效：一次最多连续看多久",
                 AppConfig.sessionMin(this), 2, 30, 1, " 分钟", !strict,
                 v -> AppConfig.setSessionMin(this, v)));
         rules.addView(Ui.divider(this));
-        rules.addView(stepperRow("强制休息", "单次用完后，必须休息多久才能再申请",
+        rules.addView(stepperRow("强制休息", "打开后才生效：到单次上限就歇多久，再重新闯关",
                 AppConfig.restMin(this), 1, 30, 1, " 分钟", !strict,
                 v -> AppConfig.setRestMin(this, v)));
         rules.addView(Ui.divider(this));
-        rules.addView(stepperRow("冷静等待", "每次打开被拦截的 App 前的倒计时",
+        rules.addView(stepperRow("冷静等待", "每次闯关页开头的倒计时",
                 AppConfig.cooldownSec(this), 10, 180, 10, " 秒", !strict,
                 v -> AppConfig.setCooldownSec(this, v)));
         addCard(page, rules, 10);
+
+        // ---------- 拦截节奏 ----------
+        page.addView(sectionLabel("什么时候会拦"));
+
+        LinearLayout modeCard = card();
+        LinearLayout restRow = row();
+        restRow.setGravity(Gravity.CENTER_VERTICAL);
+        restRow.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 4));
+        LinearLayout restCol = column(0, 0, 0, 0);
+        restCol.addView(Ui.tv(this, "强制休息", 15, Theme.text, Ui.MEDIUM));
+        TextView restSub = Ui.tv(this, "关掉（推荐）：今天过后不用再闯关，额度没用完就一直能用，不会被打断。\n打开：到达「单次上限」就先歇「强制休息」那么久，再重新闯关。",
+                12, Theme.text3, Ui.REGULAR);
+        restSub.setLineSpacing(Ui.dp(this, 3), 1f);
+        restCol.addView(restSub, topLp(4));
+        restRow.addView(restCol, new LinearLayout.LayoutParams(0, WRAP, 1));
+        Switch restSw = new Switch(this);
+        Ui.switchTint(restSw);
+        restSw.setChecked(AppConfig.restEnabled(this));
+        restSw.setEnabled(!strict);
+        if (strict) restSw.setAlpha(0.5f);
+        restSw.setOnCheckedChangeListener((b, checked) -> {
+            AppConfig.setRestEnabled(this, checked);
+            b.post(this::rebuild);
+        });
+        restRow.addView(restSw);
+        modeCard.addView(restRow);
+
+        modeCard.addView(Ui.divider(this));
+
+        LinearLayout everyRow = row();
+        everyRow.setGravity(Gravity.CENTER_VERTICAL);
+        everyRow.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
+        LinearLayout everyCol = column(0, 0, 0, 0);
+        everyCol.addView(Ui.tv(this, "每次都闯关", 15, Theme.text, Ui.MEDIUM));
+        TextView everySub = Ui.tv(this, "关掉（推荐）：每天只需闯一关；之后在额度没用完之前，随便切出去再回来都不会再弹拦截。\n打开：每次打开都要重新过关。",
+                12, Theme.text3, Ui.REGULAR);
+        everySub.setLineSpacing(Ui.dp(this, 3), 1f);
+        everyCol.addView(everySub, topLp(4));
+        everyRow.addView(everyCol, new LinearLayout.LayoutParams(0, WRAP, 1));
+        Switch everySw = new Switch(this);
+        Ui.switchTint(everySw);
+        everySw.setChecked(AppConfig.gateEveryTime(this));
+        everySw.setEnabled(!strict);
+        if (strict) everySw.setAlpha(0.5f);
+        everySw.setOnCheckedChangeListener((b, checked) -> AppConfig.setGateEveryTime(this, checked));
+        everyRow.addView(everySw);
+        modeCard.addView(everyRow);
+        addCard(page, modeCard, 10);
 
         // ---------- 解锁前必须完成 ----------
         page.addView(sectionLabel("解锁前必须完成"));
 
         LinearLayout tasksCard = card();
         tasksCard.addView(Ui.tv(this, "打开被拦截的 App 之前", 15, Theme.text, Ui.MEDIUM));
-        TextView tsub = Ui.tv(this, "可以多选，按顺序全部完成才会放行。", 12, Theme.text3, Ui.REGULAR);
+        TextView tsub = Ui.tv(this, "可以多选。全部做完（再加倒计时走完）才会放行，都在同一页上完成。", 12, Theme.text3, Ui.REGULAR);
         tasksCard.addView(tsub, topLp(4));
 
-        // 拼句子（抄写的替代玩法，不需要输入法）
+        // 抄一句话（要用系统键盘打字）
         tasksCard.addView(topLpDivider(14));
         LinearLayout copyRow = row();
         copyRow.setGravity(Gravity.CENTER_VERTICAL);
         copyRow.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 4));
         LinearLayout copyCol = column(0, 0, 0, 0);
-        copyCol.addView(Ui.tv(this, "拼一句话", 15, Theme.text, Ui.MEDIUM));
+        copyCol.addView(Ui.tv(this, "抄一句话", 15, Theme.text, Ui.MEDIUM));
         TextView quoteShow = Ui.tv(this, "「" + AppConfig.copyText(this) + "」", 12, Theme.text3, Ui.REGULAR);
         quoteShow.setMaxLines(1);
         quoteShow.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -740,7 +797,7 @@ public class MainActivity extends Activity {
         copyRow.addView(copySw);
         tasksCard.addView(copyRow);
 
-        TextView editQuote = Ui.tv(this, "改一改要拼的句子", 12.5f, Theme.accent, Ui.MEDIUM);
+        TextView editQuote = Ui.tv(this, "改一改要抄的句子", 12.5f, Theme.accent, Ui.MEDIUM);
         editQuote.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 10));
         if (!strict) editQuote.setOnClickListener(v -> openCopySheet());
         else editQuote.setVisibility(View.GONE);
@@ -854,7 +911,7 @@ public class MainActivity extends Activity {
             page.addView(pause, plp);
         }
 
-        TextView about = Ui.tv(this, "他律 2.0.0 · 没有网络权限，数据只存在本机", 11.5f, Theme.text3, Ui.REGULAR);
+        TextView about = Ui.tv(this, "他律 2.0.3 · 没有网络权限，数据只存在本机", 11.5f, Theme.text3, Ui.REGULAR);
         about.setGravity(Gravity.CENTER);
         page.addView(about, topLp(18));
 
@@ -908,6 +965,8 @@ public class MainActivity extends Activity {
             }
             AppConfig.setGuardOn(this, false);
             stopService(new Intent(this, KeeperService.class));
+            Resilience.cancelWatch(this);
+            Resilience.cancelRestart(this);
             sheet.dismiss();
             toast("守护已暂停，随时可以回来重新开启");
             showTab(tab);
@@ -1124,7 +1183,7 @@ public class MainActivity extends Activity {
     private void openCopySheet() {
         LinearLayout c = column(0, 0, 0, 0);
         c.addView(Ui.tv(this, "要用哪句话", 20, Theme.text, Ui.HEAVY));
-        TextView d = Ui.tv(this, "每次解锁前都要按顺序把这句话拼出来。写一句真正能提醒自己的话，30 字以内。",
+        TextView d = Ui.tv(this, "关卡里要用键盘把这句话完整打出来。写一句真正能提醒自己的话，30 字以内。",
                 13.5f, Theme.text2, Ui.REGULAR);
         d.setLineSpacing(Ui.dp(this, 5), 1f);
         c.addView(d, topLp(10));

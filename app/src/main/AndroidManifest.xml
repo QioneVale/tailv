@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.tailv.app"
-    android:versionCode="4"
-    android:versionName="2.0.2">
+    android:versionCode="5"
+    android:versionName="2.0.3">
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -75,6 +75,17 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- 被划掉后台后的 2.5 秒自动重启（AlarmManager 触发，进程被杀也能叫醒） -->
+        <receiver
+            android:name=".RestartReceiver"
+            android:exported="false" />
+
+        <!-- 每 15 分钟巡检一次：守护没在跑就拉起来 -->
+        <service
+            android:name=".WatchJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Optional device admin: makes uninstalling the app require an extra deliberate step -->
         <receiver

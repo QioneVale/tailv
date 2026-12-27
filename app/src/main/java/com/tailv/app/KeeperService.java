@@ -5,6 +5,8 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.provider.Settings;
+import android.net.Uri;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
@@ -74,6 +76,13 @@ public class KeeperService extends Service {
             handler.post(ticker);
         }
         return START_STICKY;
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        // 划掉后台卡片后，尽快把自己拉回来（是否还能恢复无障碍，取决于系统是否把开关留着）
+        Resilience.restartSoon(this);
+        super.onTaskRemoved(rootIntent);
     }
 
     @Override
@@ -147,9 +156,10 @@ public class KeeperService extends Service {
         }
 
         if (warning && !wasWarning) {
+            lastText = "";
             Notification alert = buildStatus(
                     strict ? "严格模式锁定中：请立即重新开启无障碍守护。"
-                            : "无障碍守护被关闭了，短视频拦截已经停止。点此重新开启。",
+                            : "无障碍守护被关闭了，短视频拦截已经停止。点此一键回到无障碍设置，重新打开「他律」。",
                     CHANNEL_ALERT);
             alert.flags |= Notification.FLAG_AUTO_CANCEL;
             nm.notify(ALERT_ID, alert);
@@ -180,6 +190,15 @@ public class KeeperService extends Service {
             b.setCategory(Notification.CATEGORY_SERVICE);
         } else {
             b.setCategory(Notification.CATEGORY_ALARM);
+            // 一键直达无障碍设置：不用再翻系统设置
+            try {
+                Intent acc = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                acc.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                PendingIntent api = PendingIntent.getActivity(this, 1, acc,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                b.addAction(new Notification.Action.Builder(null, "去开启无障碍", api).build());
+            } catch (Exception ignored) {
+            }
         }
         return b.build();
     }

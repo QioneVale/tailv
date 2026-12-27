@@ -9,6 +9,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.view.inputmethod.InputMethodManager;
 import android.view.Gravity;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
@@ -140,7 +141,10 @@ public class GuardService extends AccessibilityService {
             handler.removeCallbacks(ticker);
             handler.post(ticker);
         }
-        if (KeeperService.needsStart(this)) KeeperService.start(this);
+        if (KeeperService.needsStart(this)) {
+            KeeperService.start(this);
+            Resilience.scheduleWatch(this);
+        }
     }
 
     @Override
@@ -180,6 +184,13 @@ public class GuardService extends AccessibilityService {
 
     @Override
     public void onInterrupt() {
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        // 划掉后台卡片时，别让守护一起消失：几秒后把常驻服务拉起来
+        Resilience.restartSoon(this);
+        super.onTaskRemoved(rootIntent);
     }
 
     @Override
@@ -231,29 +242,57 @@ public class GuardService extends AccessibilityService {
 
     private void handleBlocked(String pkg) {
         long now = SystemClock.elapsedRealtime();
+        boolean restOn = AppConfig.restEnabled(this);
 
-        // 有有效会话：正常放行
+        // 0) 还有有效会话（已经过了关、额度也还够）：直接放行，不拦不弹
         if (pkg.equals(sessionPkg) && now < sessionEnd) return;
 
-        if (pkg.equals(sessionPkg)) {
+        // 1) 今日额度用完 → 今天到此为止
+        if (AppConfig.quotaMs(this, pkg) < 60000L) {
             sessionPkg = null;
             sessionEnd = 0;
+            flushUsage();
+            showBudget(pkg);
+            return;
         }
-        flushUsage();
 
-        // 还在强制休息
+        // 2) 还在强制休息
         if (restUntil > now) {
             showRest(pkg, restUntil - now);
             return;
         }
 
-        // 今日额度用完
-        if (AppConfig.grantableMs(this, pkg) < 60000L) {
-            showBudget(pkg);
+        // 3) 强制休息开着，并且这一次的会话已经到点 → 去休息
+        if (restOn && pkg.equals(sessionPkg) && sessionEnd > 0 && now >= sessionEnd) {
+            beginRest(pkg, now);
             return;
         }
 
-        showGate(pkg);
+        // 4) 今天还没闯过关（或者设置成每次都要闯）→ 出关卡
+        boolean needGate = AppConfig.gateEveryTime(this) || !AppConfig.gatePassedToday(this, pkg);
+        if (needGate) {
+            sessionPkg = null;
+            sessionEnd = 0;
+            flushUsage();
+            showGate(pkg);
+            return;
+        }
+
+        // 5) 已经过了今天这一关，而且额度还没用完 → 直接放行，不弹任何东西
+        //    （不弹面板、不切桌面，正在看的视频不会被打断）
+        sessionPkg = pkg;
+        sessionEnd = restOn ? now + AppConfig.grantableMs(this, pkg) : now + AppConfig.msUntilMidnight();
+    }
+
+    private void beginRest(String pkg, long now) {
+        flushUsage();
+        sessionPkg = null;
+        sessionEnd = 0;
+        // 休息完想再回来，需要重新过一关
+        AppConfig.clearGatePassed(this, pkg);
+        long restMs = AppConfig.restMin(this) * 60000L;
+        restUntil = now + restMs;
+        showRest(pkg, restMs);
     }
 
     // ------------------------------------------------------------ 面板
@@ -313,11 +352,14 @@ public class GuardService extends AccessibilityService {
 
         long now = SystemClock.elapsedRealtime();
         sessionPkg = pkg;
-        sessionEnd = now + g;
+        sessionEnd = AppConfig.restEnabled(this) ? now + g : now + AppConfig.msUntilMidnight();
         restUntil = 0;
         accPkg = null;
         accMs = 0;
         lastTick = now;
+        AppConfig.markGatePassed(this, pkg);
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null && panel != null) imm.hideSoftInputFromWindow(panel.getWindowToken(), 0);
 
         // 趁面板还在屏幕上时把 App 拉回来（有可见窗口，后台启动不受限），随后再收起面板
         launchApp(pkg);
@@ -366,20 +408,24 @@ public class GuardService extends AccessibilityService {
             if (accMs >= 4000L) flushUsage();
         }
 
-        // 2) 单次到时 → 强制休息
-        if (inFront && now >= sessionEnd) {
+        // 2) 额度刚好用完 → 立刻「今天到此为止」（把 App 切走，停止声音）
+        if (watching && AppConfig.quotaMs(this, sessionPkg) < 60000L) {
             String pkg = sessionPkg;
             flushUsage();
             sessionPkg = null;
             sessionEnd = 0;
-            long restMs = AppConfig.restMin(this) * 60000L;
-            restUntil = now + restMs;
-            showRest(pkg, restMs);
+            showBudget(pkg);
             return;
         }
 
-        // 3) 兜底：如果前台还是被锁的 App、却没有有效会话（比如刚才的浮层被关掉了），
-        //    重新拦一次。
+        // 3) 开了强制休息、单次到点 → 强制休息
+        if (inFront && now >= sessionEnd && AppConfig.restEnabled(this)) {
+            beginRest(sessionPkg, now);
+            return;
+        }
+
+        // 4) 兜底：如果前台还是被锁的 App、却没有有效会话（比如刚跨过 0 点、或者浮层被关掉了），
+        //    重新判定一次：该放行放行，该闯关闯关。
         if (now >= quietUntil && isBlocked(foregroundPkg)) {
             boolean active = sessionPkg != null && sessionPkg.equals(foregroundPkg) && now < sessionEnd;
             if (!active && now >= restUntil) handleBlocked(foregroundPkg);
@@ -394,15 +440,16 @@ public class GuardService extends AccessibilityService {
         if (wm == null) return false;
 
         LockOverlay p = new LockOverlay(this, panelListener);
+        // 注意：这里不能再加 FLAG_NOT_FOCUSABLE —— 面板里的输入框要靠窗口焦点才能调起系统键盘。
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                        | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.CENTER;
+        lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                | WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED;
         if (Build.VERSION.SDK_INT >= 28) {
             lp.layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;

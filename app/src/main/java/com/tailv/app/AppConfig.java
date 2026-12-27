@@ -129,6 +129,50 @@ public final class AppConfig {
         sp(c).edit().putInt("cooldown_sec", clamp(v, 10, 180)).apply();
     }
 
+    /** 强制休息开关：关掉后，一次过关 = 当天一直可用，直到额度用完。 */
+    public static boolean restEnabled(Context c) {
+        return sp(c).getBoolean("rest_enabled", false);
+    }
+
+    public static void setRestEnabled(Context c, boolean v) {
+        sp(c).edit().putBoolean("rest_enabled", v).apply();
+    }
+
+    /** true = 每次打开被拦截的 App 都要重新过关；false（默认）= 每天只过一关。 */
+    public static boolean gateEveryTime(Context c) {
+        return sp(c).getBoolean("gate_every_time", false);
+    }
+
+    public static void setGateEveryTime(Context c, boolean v) {
+        sp(c).edit().putBoolean("gate_every_time", v).apply();
+    }
+
+    // 每天过关记录：当天已经闯过关的 App，在额度没用完之前不再打扰
+
+    public static boolean gatePassedToday(Context c, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        return today().equals(sp(c).getString("gate_pass_" + pkg, ""));
+    }
+
+    public static void markGatePassed(Context c, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return;
+        SharedPreferences p = sp(c);
+        SharedPreferences.Editor e = p.edit().putString("gate_pass_" + pkg, today());
+        // 顺手清掉旧日期的记录，别让 key 越攒越多
+        String t = today();
+        for (String k : new HashSet<>(p.getAll().keySet())) {
+            if (k.startsWith("gate_pass_") && !t.equals(String.valueOf(p.getAll().get(k)))) {
+                e.remove(k);
+            }
+        }
+        e.apply();
+    }
+
+    public static void clearGatePassed(Context c, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return;
+        sp(c).edit().remove("gate_pass_" + pkg).apply();
+    }
+
     // ------------------------------------------------------------ 解锁前要完成的事
 
     public static boolean taskCopy(Context c) {
@@ -254,12 +298,28 @@ public final class AppConfig {
         return Math.max(0L, daily * 60000L - used);
     }
 
-    /** 本次最多能领取多久：全局剩余、该 App 剩余、单次上限三者取最小。 */
+    /** 今天还能看多久：全局剩余与该 App 剩余取最小（不受单次上限限制）。 */
+    public static long quotaMs(Context c, String pkg) {
+        return Math.max(0L, Math.min(globalRemainMs(c), appRemainMs(c, pkg)));
+    }
+
+    /** 本次最多能领取多久：开了强制休息时再和单次上限取最小；关掉后直接给完剩余额度。 */
     public static long grantableMs(Context c, String pkg) {
+        long quota = quotaMs(c, pkg);
+        if (!restEnabled(c)) return quota;
         int session = appSession(c, pkg);
         if (session <= 0) session = sessionMin(c);
-        long cap = session * 60000L;
-        return Math.max(0L, Math.min(cap, Math.min(globalRemainMs(c), appRemainMs(c, pkg))));
+        return Math.min(quota, session * 60000L);
+    }
+
+    /** 距离本地时间今天 24 点的毫秒数。 */
+    public static long msUntilMidnight() {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 24);
+        cal.set(java.util.Calendar.MINUTE, 0);
+        cal.set(java.util.Calendar.SECOND, 0);
+        cal.set(java.util.Calendar.MILLISECOND, 0);
+        return Math.max(1000L, cal.getTimeInMillis() - System.currentTimeMillis());
     }
 
     // ------------------------------------------------------------ 用量记录
