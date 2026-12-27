@@ -751,6 +751,14 @@ public class LockOverlay extends FrameLayout {
             v.requestFocus();
             InputMethodManager imm = (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
             if (imm != null) imm.showSoftInput(v, InputMethodManager.SHOW_IMPLICIT);
+            // 窗口刚抢到焦点的那一下，系统偶尔会忽略第一次请求，稍后再补一次
+            postDelayed(() -> {
+                try {
+                    InputMethodManager im2 = (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+                    if (im2 != null && v.isFocused()) im2.showSoftInput(v, InputMethodManager.SHOW_IMPLICIT);
+                } catch (Exception ignored2) {
+                }
+            }, 180);
         } catch (Exception ignored) {
         }
     }

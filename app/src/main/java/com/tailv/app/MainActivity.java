@@ -911,7 +911,7 @@ public class MainActivity extends Activity {
             page.addView(pause, plp);
         }
 
-        TextView about = Ui.tv(this, "他律 2.0.3 · 没有网络权限，数据只存在本机", 11.5f, Theme.text3, Ui.REGULAR);
+        TextView about = Ui.tv(this, "他律 2.0.4 · 没有网络权限，数据只存在本机", 11.5f, Theme.text3, Ui.REGULAR);
         about.setGravity(Gravity.CENTER);
         page.addView(about, topLp(18));
 

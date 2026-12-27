@@ -10,6 +10,7 @@ import android.net.Uri;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -196,7 +197,9 @@ public class KeeperService extends Service {
                 acc.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 PendingIntent api = PendingIntent.getActivity(this, 1, acc,
                         PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-                b.addAction(new Notification.Action.Builder(null, "去开启无障碍", api).build());
+                b.addAction(new Notification.Action.Builder(
+                        Icon.createWithResource(this, R.drawable.ic_stat_shield),
+                        "去开启无障碍", api).build());
             } catch (Exception ignored) {
             }
         }

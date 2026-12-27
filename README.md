@@ -21,7 +21,7 @@ AIGC:
 
 **最新版 APK**：<https://github.com/QioneVale/tailv/releases/latest>
 
-- 文件名 `tailv-2.0.3.apk`，最低 Android 8.0（API 26），目标 API 34。
+- 文件名 `tailv-2.0.4.apk`，最低 Android 8.0（API 26），目标 API 34。
 - 安装时系统会提示「未知来源应用」，允许即可。
 - 每次发版都会用仓库里那把公开的自签名密钥签名（见下方[签名](#签名)），升级不需要卸载重装；换签名才需要。
 
@@ -110,7 +110,7 @@ AIGC:
 # 没装 SDK 也行，脚本会自动下载命令行工具和最小 SDK 到 .toolchain/
 export JAVA_HOME=/path/to/jdk17
 export ANDROID_HOME=/path/to/android-sdk
-./build.sh          # 产物：dist/tailv-2.0.3.apk
+./build.sh          # 产物：dist/tailv-2.0.4.apk
 ```
 
 仓库里带了一个 GitHub Actions 工作流（`.github/workflows/build.yml`）：推送到 `main` 会自动构建并上传 APK 作为 artifact，打 `v*` 标签会自动创建 Release 并附上 APK。
