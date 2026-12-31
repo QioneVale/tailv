@@ -158,6 +158,7 @@ public class GuardService extends AccessibilityService {
         running = true;
         AppConfig.setSetupDone(this, true);
         lastTick = SystemClock.elapsedRealtime();
+        if (Policy.isOwner(this)) StrongLock.enforceNow(this);
         if (handler != null) {
             handler.removeCallbacks(ticker);
             handler.post(ticker);
@@ -252,6 +253,12 @@ public class GuardService extends AccessibilityService {
         if (changed) {
             flushUsage();
             foregroundPkg = pkg;
+        }
+
+        // 强模式（设备所有者）：封锁在系统层完成，这里不再做「打开再拦」的判定
+        if (Policy.isOwner(this)) {
+            if (panel != null) hidePanel();
+            return;
         }
 
         // 面板是模态的：它在屏幕上的时候，下面的任何窗口变化都不做拦截判定。
@@ -415,6 +422,13 @@ public class GuardService extends AccessibilityService {
             sessionPkg = null;
             sessionEnd = 0;
             flushUsage();
+            return;
+        }
+
+        // 强模式：每秒对齐一次系统里的隐藏状态（解锁窗口到点自动收回）
+        if (Policy.isOwner(this)) {
+            if (panel != null) hidePanel();
+            StrongLock.enforceNow(this);
             return;
         }
 

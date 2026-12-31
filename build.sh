@@ -54,12 +54,16 @@ echo "==> 编译资源 (aapt2)"
 
 echo "==> 编译 Java 源码"
 find "$ROOT/app/src/main/java" "$BUILD/gen" -name '*.java' > "$BUILD/sources.txt"
+LIBS_CP="$ANDROID_JAR"
+for j in "$ROOT"/app/libs/*.jar; do
+  [ -f "$j" ] && LIBS_CP="$LIBS_CP:$j"
+done
 javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options \
-  -classpath "$ANDROID_JAR" -d "$BUILD/classes" "@$BUILD/sources.txt"
+  -classpath "$LIBS_CP" -d "$BUILD/classes" "@$BUILD/sources.txt"
 
 echo "==> 生成 dex (d8)"
 find "$BUILD/classes" -name '*.class' > "$BUILD/classes.txt"
-"$D8" --release --lib "$ANDROID_JAR" --min-api 26 --output "$BUILD/dex" "@$BUILD/classes.txt"
+"$D8" --release --lib "$ANDROID_JAR" --min-api 26 --output "$BUILD/dex" "@$BUILD/classes.txt" "$ROOT"/app/libs/*.jar
 
 echo "==> 打包并签名"
 cp "$BUILD/base.apk" "$BUILD/unsigned.apk"

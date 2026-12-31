@@ -31,7 +31,7 @@ public final class Resilience {
 
     /** 划掉后台后 2.5 秒拉起常驻服务（用 AlarmManager，即使进程被杀也会触发）。 */
     public static void restartSoon(Context c) {
-        if (c == null || !AppConfig.guardOn(c) || !AppConfig.setupDone(c)) return;
+        if (c == null || !AppConfig.armed(c)) return;
         try {
             AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
             if (am == null) return;
@@ -58,7 +58,7 @@ public final class Resilience {
 
     /** 每 10 分钟一次心跳：就算被系统清掉，也能把常驻服务重新叫醒。 */
     public static void scheduleHeartbeat(Context c) {
-        if (c == null || !AppConfig.guardOn(c) || !AppConfig.setupDone(c)) return;
+        if (c == null || !AppConfig.armed(c)) return;
         try {
             AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
             if (am == null) return;

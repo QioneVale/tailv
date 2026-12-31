@@ -72,12 +72,19 @@ public final class AppConfig {
 
     public static void lockApp(Context c, String pkg) {
         Set<String> s = blocked(c);
-        if (s.add(pkg)) setBlocked(c, s);
+        if (s.add(pkg)) {
+            setBlocked(c, s);
+            // 强模式：加进来就立刻从系统里藏掉，不用等下一次巡检
+            if (Policy.isOwner(c)) StrongLock.enforceNow(c);
+        }
     }
 
     public static void unlockApp(Context c, String pkg) {
         Set<String> s = blocked(c);
-        if (s.remove(pkg)) setBlocked(c, s);
+        if (s.remove(pkg)) {
+            setBlocked(c, s);
+            if (Policy.isOwner(c)) StrongLock.release(c, pkg);
+        }
     }
 
     /** 单个 App 的每日上限，0 = 跟随全局。 */
@@ -362,6 +369,56 @@ public final class AppConfig {
     /** 强制模式是否正在生效（打开了强制模式，并且确实还有没做完的任务）。 */
     public static boolean forcedGateActive(Context c) {
         return forcedMode(c) && !pendingTasksToday(c).isEmpty();
+    }
+
+    // ------------------------------------------------------------ 强模式（设备所有者）：解锁窗口
+
+    /** 现在临时放出来的是哪个 App（空 = 没有）。 */
+    public static String revealPkg(Context c) {
+        return sp(c).getString("strong_reveal_pkg", "");
+    }
+
+    /** 这个窗口什么时候结束（本地时间毫秒）。 */
+    public static long revealUntil(Context c) {
+        return sp(c).getLong("strong_reveal_until", 0L);
+    }
+
+    /** 同一个窗口的单调时钟截止点（SystemClock.elapsedRealtime），防止改系统时间拖长窗口。 */
+    public static long revealElapsedUntil(Context c) {
+        return sp(c).getLong("strong_reveal_elapsed_until", 0L);
+    }
+
+    public static void setReveal(Context c, String pkg, long until) {
+        sp(c).edit()
+                .putString("strong_reveal_pkg", pkg == null ? "" : pkg)
+                .putLong("strong_reveal_until", until)
+                .apply();
+    }
+
+    public static void setRevealElapsedUntil(Context c, long v) {
+        sp(c).edit().putLong("strong_reveal_elapsed_until", v).apply();
+    }
+
+    public static void clearReveal(Context c) {
+        sp(c).edit()
+                .putString("strong_reveal_pkg", "")
+                .putLong("strong_reveal_until", 0L)
+                .putLong("strong_reveal_elapsed_until", 0L)
+                .apply();
+    }
+
+    /** 强模式下一次窗口结束后的强制休息截止时间。 */
+    public static long restUntil(Context c) {
+        return sp(c).getLong("strong_rest_until", 0L);
+    }
+
+    public static void setRestUntil(Context c, long v) {
+        sp(c).edit().putLong("strong_rest_until", v).apply();
+    }
+
+    /** 守护是否真的在起作用：走过了无障碍引导，或者已经激活了设备所有者。 */
+    public static boolean armed(Context c) {
+        return guardOn(c) && (setupDone(c) || Policy.isOwner(c));
     }
 
     // ------------------------------------------------------------ 常见短视频 / 自媒体 App（用于一键添加）

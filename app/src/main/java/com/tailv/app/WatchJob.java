@@ -10,7 +10,8 @@ public class WatchJob extends JobService {
     @Override
     public boolean onStartJob(JobParameters params) {
         try {
-            if (AppConfig.guardOn(this) && AppConfig.setupDone(this)) {
+            if (AppConfig.armed(this)) {
+                StrongLock.enforceNow(this);
                 KeeperService.start(this);
                 Resilience.scheduleHeartbeat(this);
                 if (!GuardService.isRunning() && Resilience.accessibilityEnabled(this)) {

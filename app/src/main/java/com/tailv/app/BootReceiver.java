@@ -10,7 +10,11 @@ public class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         if (context == null) return;
-        if (!AppConfig.guardOn(context) || !AppConfig.setupDone(context)) return;
+        if (!AppConfig.armed(context)) return;
+        try {
+            StrongLock.enforceNow(context);
+        } catch (Throwable ignored) {
+        }
         KeeperService.start(context);
         Resilience.cancelRestart(context);
         Resilience.scheduleWatch(context);

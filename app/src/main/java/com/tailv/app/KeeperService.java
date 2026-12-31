@@ -64,7 +64,7 @@ public class KeeperService extends Service implements LockOverlay.Listener {
     };
 
     public static boolean needsStart(Context c) {
-        return AppConfig.guardOn(c) && AppConfig.setupDone(c);
+        return AppConfig.armed(c);
     }
 
     public static void start(Context c) {
@@ -165,6 +165,12 @@ public class KeeperService extends Service implements LockOverlay.Listener {
     }
 
     private void checkFallback() {
+        // 强模式：App 已经被系统隐藏，不需要悬浮窗兜底；解锁窗口里的 App 更不能被盖住
+        if (Policy.isOwner(this)) {
+            guardDownSince = 0L;
+            hideFallback();
+            return;
+        }
         boolean on = AppConfig.guardOn(this);
         boolean guardRunning = GuardService.isRunning();
         if (guardRunning) guardDownSince = 0L;
@@ -300,11 +306,33 @@ public class KeeperService extends Service implements LockOverlay.Listener {
         boolean acc = GuardService.isRunning();
         boolean setupDone = AppConfig.setupDone(this);
         boolean strict = AppConfig.isStrictLocked(this);
+        boolean strong = Policy.isOwner(this);
+
+        // 强模式：每次巡检顺便对齐系统里的隐藏状态（每 2 秒一次，是到点收回的兜底）
+        if (strong) {
+            try {
+                StrongLock.enforceNow(this);
+            } catch (Throwable ignored) {
+            }
+        }
 
         String text;
         boolean warning = false;
         if (!guardOn) {
             text = "守护已暂停 · 点此恢复";
+        } else if (strong) {
+            long rem = StrongLock.revealRemainMs(this);
+            if (rem > 0) {
+                text = "强模式 · 「" + AppConfig.appName(this, StrongLock.revealPkg(this))
+                        + "」解锁中，还剩 " + Ui.fmtShort(rem);
+            } else if (AppConfig.forcedGateActive(this)) {
+                text = "强模式 · 已上锁 · 任务未完成 " + AppConfig.pendingTasksToday(this).size() + " 项";
+            } else if (AppConfig.hardBlocked(this)) {
+                text = "强模式 · 今日完全封锁";
+            } else {
+                text = "强模式 · 已上锁 · 今日还剩 " + Ui.fmtShort(AppConfig.globalRemainMs(this));
+            }
+            if (strict) text += " · 严格模式";
         } else if (!acc) {
             if (setupDone) {
                 warning = true;

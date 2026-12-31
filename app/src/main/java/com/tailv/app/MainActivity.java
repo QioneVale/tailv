@@ -66,12 +66,29 @@ public class MainActivity extends Activity {
 
     private RingView homeRing;
     private TextView homePill;
+    private TextView homeReveal;
+    private boolean revealAtBuild = false;
+
+    /** Shizuku 授权结果回调（只用于一次性激活设备所有者）。 */
+    private final rikka.shizuku.Shizuku.OnRequestPermissionResultListener shizukuPerm =
+            new rikka.shizuku.Shizuku.OnRequestPermissionResultListener() {
+                @Override
+                public void onRequestPermissionResult(int requestCode, int grantResult) {
+                    if (requestCode != Activate.REQ_SHIZUKU) return;
+                    if (grantResult == PackageManager.PERMISSION_GRANTED) runActivation();
+                    else toast("Shizuku 没有授权，激活已取消");
+                }
+            };
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
-            if (tab == TAB_HOME) refreshHome();
+            if (tab == TAB_HOME) {
+                boolean unlocked = StrongLock.revealRemainMs(MainActivity.this) > 0;
+                if (unlocked != revealAtBuild) showTab(TAB_HOME);
+                else refreshHome();
+            }
             if (AppConfig.isStrictLocked(MainActivity.this) != strictAtBuild) showTab(tab);
             handler.postDelayed(this, 1000L);
         }
@@ -85,6 +102,10 @@ public class MainActivity extends Activity {
         setTheme(Theme.dark ? R.style.AppTheme : R.style.AppThemeLight);
         super.onCreate(savedInstanceState);
         Theme.applyWindow(this);
+        try {
+            rikka.shizuku.Shizuku.addRequestPermissionResultListener(shizukuPerm);
+        } catch (Throwable ignored) {
+        }
         buildShell();
         int startTab = TAB_HOME;
         try {
@@ -119,9 +140,22 @@ public class MainActivity extends Activity {
             Resilience.cancelRestart(this);
             Resilience.cancelHeartbeat(this);
         }
+        try {
+            StrongLock.enforceNow(this);
+        } catch (Throwable ignored) {
+        }
         showTab(tab);
         handler.removeCallbacks(ticker);
         handler.postDelayed(ticker, 1000L);
+    }
+
+    @Override
+    protected void onDestroy() {
+        try {
+            rikka.shizuku.Shizuku.removeRequestPermissionResultListener(shizukuPerm);
+        } catch (Throwable ignored) {
+        }
+        super.onDestroy();
     }
 
     @Override
@@ -214,6 +248,8 @@ public class MainActivity extends Activity {
         tab = t;
         homeRing = null;
         homePill = null;
+        homeReveal = null;
+        revealAtBuild = StrongLock.revealRemainMs(this) > 0;
         strictAtBuild = AppConfig.isStrictLocked(this);
         contentHost.removeAllViews();
         View v = t == TAB_HOME ? buildHome()
@@ -289,6 +325,8 @@ public class MainActivity extends Activity {
                 lpMargins(0, WRAP, 1, 0, 0, 0, 0));
         page.addView(mini, topLp(12));
 
+        page.addView(homeUnlockCard(), topLp(12));
+
         page.addView(homeTaskCard(), topLp(12));
 
         // 守护开关
@@ -296,27 +334,30 @@ public class MainActivity extends Activity {
         final boolean acc = GuardService.isRunning();
         final boolean strict = AppConfig.isStrictLocked(this);
         final boolean fb = fallbackReady();
+        final boolean owner = Policy.isOwner(this);
         LinearLayout gcard = card();
         gcard.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
         gcard.setOrientation(LinearLayout.HORIZONTAL);
         gcard.setGravity(Gravity.CENTER_VERTICAL);
 
         FrameLayout gIcon = new FrameLayout(this);
-        gIcon.setBackground(Ui.circle(guardOn && acc ? Theme.accentSoft : Theme.card2, this));
+        gIcon.setBackground(Ui.circle(guardOn && (acc || owner) ? Theme.accentSoft : Theme.card2, this));
         ImageView gIv = new ImageView(this);
         gIv.setImageResource(R.drawable.ic_shield);
-        gIv.setColorFilter(guardOn && acc ? Theme.accent : Theme.text3);
+        gIv.setColorFilter(guardOn && (acc || owner) ? Theme.accent : Theme.text3);
         gIcon.addView(gIv, new FrameLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22), Gravity.CENTER));
         gcard.addView(gIcon, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
 
         LinearLayout gCol = column(0, 0, 0, 0);
         String gTitle = !guardOn ? "守护已暂停"
+                : (owner ? (strict ? "强模式 · 严格守护中" : "强模式 · 系统级封锁")
                 : (acc ? (strict ? "严格守护中" : "守护中")
-                : (fb ? "双保险拦截中" : "还没开启无障碍"));
+                : (fb ? "双保险拦截中" : "还没开启无障碍")));
         String gSub = !guardOn ? "短视频不会被拦截，点右边开关重新开启"
+                : (owner ? "被拦截的 App 已从系统里隐藏，重启 / 杀后台 / 关掉无障碍都锁得住"
                 : (acc ? (strict ? "锁定期间不能暂停，也不能改规则" : "无障碍已连接，打开被拦截的 App 会先过一关")
                 : (fb ? "无障碍未连接：悬浮窗双保险正在挡画面，建议重新开启无障碍"
-                : "点这里去开启无障碍服务，守护才会生效"));
+                : "点这里去开启无障碍服务，守护才会生效")));
         gCol.addView(Ui.tv(this, gTitle, 15.5f, Theme.text, Ui.MEDIUM));
         gCol.addView(Ui.tv(this, gSub, 12, Theme.text3, Ui.REGULAR), topLp(4));
         LinearLayout.LayoutParams gclp = new LinearLayout.LayoutParams(0, WRAP, 1);
@@ -332,8 +373,12 @@ public class MainActivity extends Activity {
                 boolean wasSetUp = AppConfig.setupDone(this);
                 AppConfig.setGuardOn(this, true);
                 KeeperService.start(this);
+                try {
+                    StrongLock.enforceNow(this);
+                } catch (Throwable ignored) {
+                }
                 rebuild();
-                if (!GuardService.isRunning()) {
+                if (!GuardService.isRunning() && !Policy.isOwner(this)) {
                     if (wasSetUp) openAccessibilitySettings();
                     else openAccessibilitySheet();
                 }
@@ -344,7 +389,7 @@ public class MainActivity extends Activity {
         });
         gcard.addView(gSw);
         gcard.setOnClickListener(v -> {
-            if (!acc) {
+            if (!acc && !Policy.isOwner(this)) {
                 if (AppConfig.setupDone(this)) openAccessibilitySettings();
                 else openAccessibilitySheet();
             }
@@ -430,6 +475,17 @@ public class MainActivity extends Activity {
                     "还剩 " + Ui.fmtShort(AppConfig.globalRemainMs(this)), p, over ? Theme.danger : Theme.accent);
         }
         if (homePill != null) applyStatusPill(homePill);
+        if (homeReveal != null) {
+            long rem = StrongLock.revealRemainMs(MainActivity.this);
+            if (rem > 0) {
+                String rp = StrongLock.revealPkg(MainActivity.this);
+                homeReveal.setText("「" + AppConfig.appName(MainActivity.this, rp)
+                        + "」已解锁，还剩 " + Ui.fmtShort(rem) + "，到点自动重新隐藏");
+                homeReveal.setVisibility(View.VISIBLE);
+            } else {
+                homeReveal.setVisibility(View.GONE);
+            }
+        }
     }
 
     private void applyStatusPill(TextView pill) {
@@ -438,10 +494,22 @@ public class MainActivity extends Activity {
         boolean strict = AppConfig.isStrictLocked(this);
         String s;
         int fg, bg;
+        boolean owner = Policy.isOwner(this);
         if (!on) {
             s = "已暂停";
             fg = Theme.warn;
             bg = Theme.warnSoft;
+        } else if (owner) {
+            long rem = StrongLock.revealRemainMs(this);
+            if (rem > 0) {
+                s = "解锁中 " + Ui.fmtShort(rem);
+                fg = Theme.warn;
+                bg = Theme.warnSoft;
+            } else {
+                s = "强模式 · 已上锁";
+                fg = Theme.accent;
+                bg = Theme.accentSoft;
+            }
         } else if (!acc) {
             if (fallbackReady()) {
                 s = "双保险拦截中";
@@ -581,6 +649,261 @@ public class MainActivity extends Activity {
         }
         card.setOnClickListener(v -> showTab(TAB_TASKS));
         return card;
+    }
+
+    // ------------------------------------------------------------ 强模式：应用锁与解锁入口
+
+    private LinearLayout homeUnlockCard() {
+        LinearLayout card = card();
+        final boolean owner = Policy.isOwner(this);
+        final boolean guardOn = AppConfig.guardOn(this);
+
+        LinearLayout head = row();
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(Ui.tv(this, "应用锁", 15, Theme.text, Ui.MEDIUM),
+                new LinearLayout.LayoutParams(0, WRAP, 1));
+        head.addView(Ui.pillText(this, owner ? "强模式" : "弱模式",
+                owner ? Theme.accent : Theme.warn, owner ? Theme.accentSoft : Theme.warnSoft));
+        card.addView(head);
+
+        if (!owner) {
+            TextView d = Ui.tv(this, "现在是弱模式：靠无障碍「打开再拦」，在系统设置里关掉无障碍就失效了。\n"
+                    + "激活「设备所有者」后，被拦截的 App 会直接从系统里隐藏，重启、关机、杀后台都锁得住。",
+                    12.5f, Theme.text2, Ui.REGULAR);
+            d.setLineSpacing(Ui.dp(this, 4), 1f);
+            card.addView(d, topLp(8));
+            TextView go = accentButton("去激活强模式");
+            go.setOnClickListener(v -> showTab(TAB_SETTINGS));
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 46));
+            glp.topMargin = Ui.dp(this, 14);
+            card.addView(go, glp);
+            return card;
+        }
+
+        TextView d = Ui.tv(this, "被拦截的 App 已被系统隐藏，任何入口都打不开。想看得先在这里完成任务、过关。",
+                12.5f, Theme.text2, Ui.REGULAR);
+        d.setLineSpacing(Ui.dp(this, 4), 1f);
+        card.addView(d, topLp(8));
+
+        homeReveal = Ui.tv(this, "", 13, Theme.warn, Ui.MEDIUM);
+        homeReveal.setVisibility(View.GONE);
+        card.addView(homeReveal, topLp(8));
+
+        long rem = StrongLock.revealRemainMs(this);
+        if (rem > 0) {
+            homeReveal.setText("「" + AppConfig.appName(this, StrongLock.revealPkg(this))
+                    + "」已解锁，还剩 " + Ui.fmtShort(rem) + "，到点自动重新隐藏");
+            homeReveal.setVisibility(View.VISIBLE);
+        }
+
+        Set<String> blocked = AppConfig.blocked(this);
+        if (blocked.isEmpty()) {
+            card.addView(Ui.tv(this, "还没有拦截任何 App。去「拦截」页添加抖音、快手、B 站等。",
+                    12.5f, Theme.text3, Ui.REGULAR), topLp(10));
+            return card;
+        }
+        if (!guardOn) {
+            card.addView(Ui.tv(this, "守护已暂停：所有 App 目前是显示状态，打开上面的守护开关才会重新上锁。",
+                    12, Theme.warn, Ui.MEDIUM), topLp(10));
+            return card;
+        }
+
+        for (final String pkg : blocked) {
+            final boolean unlocked = pkg.equals(StrongLock.revealPkg(this)) && rem > 0;
+            LinearLayout r = row();
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 4));
+            r.setClickable(true);
+            r.setBackground(Ui.rippleOnly(Theme.alpha(Theme.accent, 0.08f)));
+
+            ImageView icon = new ImageView(this);
+            Drawable dr = loadIcon(pkg);
+            if (dr != null) icon.setImageDrawable(dr);
+            else icon.setImageResource(R.drawable.ic_stat_shield);
+            r.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34)));
+
+            LinearLayout col = column(0, 0, 0, 0);
+            col.addView(Ui.tv(this, AppConfig.appName(this, pkg), 15, Theme.text, Ui.MEDIUM));
+            col.addView(Ui.tv(this, unlocked ? "已解锁 · 点击打开"
+                            : "已隐藏 · 今日还剩 " + Ui.fmtShort(AppConfig.quotaMs(this, pkg)), 12,
+                    unlocked ? Theme.warn : Theme.text3, Ui.REGULAR), topLp(4));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP, 1);
+            clp.setMargins(Ui.dp(this, 12), 0, Ui.dp(this, 8), 0);
+            r.addView(col, clp);
+
+            TextView act = Ui.tv(this, unlocked ? "打开" : "解锁", 13,
+                    unlocked ? Theme.onAccent : Theme.accent, Ui.MEDIUM);
+            act.setGravity(Gravity.CENTER);
+            act.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
+            act.setBackground(Ui.pill(unlocked ? Theme.accent : Theme.accentSoft, this));
+            r.addView(act);
+
+            r.setOnClickListener(v -> {
+                if (unlocked) launchTarget(pkg);
+                else openGate(pkg);
+            });
+            card.addView(r);
+        }
+        card.addView(Ui.tv(this, "解锁 = 完成任务 + 闯关，通过后只放出一小段时间", 11.5f, Theme.text3, Ui.REGULAR),
+                topLp(10));
+        return card;
+    }
+
+    private void openGate(String pkg) {
+        if (!Policy.isOwner(this)) {
+            toast("先激活强模式");
+            showTab(TAB_SETTINGS);
+            return;
+        }
+        if (!AppConfig.guardOn(this)) {
+            toast("守护已暂停，先打开守护");
+            return;
+        }
+        Intent i = new Intent(this, GateActivity.class);
+        i.putExtra(GateActivity.EXTRA_PKG, pkg);
+        startActivity(i);
+    }
+
+    private void launchTarget(String pkg) {
+        try {
+            Intent li = getPackageManager().getLaunchIntentForPackage(pkg);
+            if (li != null) startActivity(li);
+        } catch (Exception ignored) {
+        }
+    }
+
+    // ------------------------------------------------------------ 强模式：激活
+
+    private void openActivateSheet() {
+        LinearLayout c = column(0, 0, 0, 0);
+        c.addView(Ui.tv(this, "激活强模式", 20, Theme.text, Ui.HEAVY));
+        TextView intro = Ui.tv(this, "强模式需要一次性把「他律」激活成设备所有者（系统级权限）。激活后就不再需要 Shizuku，重启也不会丢。",
+                13.5f, Theme.text2, Ui.REGULAR);
+        intro.setLineSpacing(Ui.dp(this, 5), 1f);
+        c.addView(intro, topLp(10));
+
+        String[] steps = {
+                "安装 Shizuku（包名 moe.shizuku.privileged.api，可从酷安或 GitHub 下载）",
+                "打开手机「开发者选项 → 无线调试」，在 Shizuku 里用「通过无线调试启动」把服务启动起来",
+                "回到这里点下面的按钮，在 Shizuku 的授权弹窗里允许「他律」",
+                "激活成功后，设备所有者权限由系统保存，以后不再需要 Shizuku"
+        };
+        for (int i = 0; i < steps.length; i++) {
+            LinearLayout r = row();
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(MATCH, WRAP);
+            rlp.topMargin = Ui.dp(this, i == 0 ? 14 : 10);
+            TextView num = Ui.pillText(this, String.valueOf(i + 1), Theme.accent, Theme.accentSoft);
+            num.setMinWidth(Ui.dp(this, 24));
+            r.addView(num);
+            TextView t = Ui.tv(this, steps[i], 13.5f, Theme.text2, Ui.REGULAR);
+            t.setLineSpacing(Ui.dp(this, 4), 1f);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, WRAP, 1);
+            tlp.setMargins(Ui.dp(this, 10), 0, 0, 0);
+            r.addView(t, tlp);
+            c.addView(r, rlp);
+        }
+
+        TextView warn = Ui.tv(this, "如果提示设备上已有账号（小米 / 华为等），先到 设置 → 账号 里退出并删除账号，再回来激活。",
+                12.5f, Theme.warn, Ui.REGULAR);
+        warn.setLineSpacing(Ui.dp(this, 4), 1f);
+        c.addView(warn, topLp(12));
+
+        final Sheet sheet = new Sheet(this, overlayHost);
+        String label;
+        if (!Activate.shizukuInstalled(this)) label = "还没有安装 Shizuku";
+        else if (!Activate.shizukuRunning()) label = "打开 Shizuku 启动服务";
+        else label = "用 Shizuku 激活";
+        TextView go = accentButton(label);
+        go.setOnClickListener(v -> {
+            if (!Activate.shizukuRunning()) {
+                if (Activate.shizukuInstalled(this)) {
+                    Activate.openShizuku(this);
+                    toast("在 Shizuku 里启动服务后，再回来点激活");
+                } else {
+                    toast("请先安装 Shizuku");
+                }
+                return;
+            }
+            if (!Activate.shizukuGranted()) {
+                toast("请在 Shizuku 弹窗里允许「他律」");
+                sheet.dismiss();
+                Activate.requestShizuku();
+                return;
+            }
+            sheet.dismiss();
+            runActivation();
+        });
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 52));
+        glp.topMargin = Ui.dp(this, 16);
+        c.addView(go, glp);
+
+        TextView adb = Ui.tv(this, "或者用电脑连手机执行：\n" + Activate.ADB_CMD, 12, Theme.text3, Ui.REGULAR);
+        adb.setTextIsSelectable(true);
+        adb.setLineSpacing(Ui.dp(this, 4), 1f);
+        c.addView(adb, topLp(12));
+
+        TextView cancel = Ui.tv(this, "再想想", 14, Theme.text2, Ui.MEDIUM);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 4));
+        cancel.setOnClickListener(v -> sheet.dismiss());
+        c.addView(cancel);
+
+        sheet.show(c);
+    }
+
+    private void runActivation() {
+        toast("正在激活，请稍等…");
+        new Thread(() -> {
+            // 之前若开过「防卸载保护」，先退出旧设备管理员，避免激活冲突
+            try {
+                DevicePolicyManager d = Policy.dpm(this);
+                if (d != null && !Policy.isOwner(this) && d.isAdminActive(Policy.admin(this))) {
+                    d.removeActiveAdmin(Policy.admin(this));
+                }
+            } catch (Throwable ignored) {
+            }
+            final String out = Activate.runDpm();
+            final boolean ok = Policy.isOwner(this);
+            runOnUiThread(() -> showActivationResult(ok, out));
+        }, "tailv-activate").start();
+    }
+
+    private void showActivationResult(boolean ok, String out) {
+        if (ok) {
+            try {
+                StrongLock.enforceNow(this);
+            } catch (Throwable ignored) {
+            }
+            KeeperService.start(this);
+            toast("强模式已激活");
+            showTab(TAB_SETTINGS);
+        }
+        LinearLayout c = column(0, 0, 0, 0);
+        c.addView(Ui.tv(this, ok ? "强模式已激活" : "激活没有成功", 20, Theme.text, Ui.HEAVY));
+        TextView d = Ui.tv(this, ok
+                        ? "被拦截的 App 已经从系统里隐藏。接下来去「拦截」页把抖音、快手、B 站等加进来，它们会立刻消失。"
+                        : "命令的输出在下面。常见原因：\n· 设备上还有登录账号（先到 设置 → 账号 退出并删除）\n· 之前已经装过别的设备所有者应用\n· Shizuku 服务已停止",
+                13.5f, ok ? Theme.text2 : Theme.warn, Ui.REGULAR);
+        d.setLineSpacing(Ui.dp(this, 5), 1f);
+        c.addView(d, topLp(10));
+
+        TextView log = Ui.tv(this, out, 12, Theme.text3, Ui.REGULAR);
+        log.setTextIsSelectable(true);
+        log.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        log.setBackground(Ui.round(Theme.card2, 12, this));
+        log.setLineSpacing(Ui.dp(this, 3), 1f);
+        c.addView(log, topLp(10));
+
+        final Sheet sheet = new Sheet(this, overlayHost);
+        TextView close = accentButton(ok ? "去拦截页添加 App" : "知道了");
+        close.setOnClickListener(v -> {
+            sheet.dismiss();
+            showTab(ok ? TAB_APPS : TAB_SETTINGS);
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 52));
+        clp.topMargin = Ui.dp(this, 16);
+        c.addView(close, clp);
+        sheet.show(c);
     }
 
     // ------------------------------------------------------------ 任务（督促完成一件事）
@@ -1268,6 +1591,72 @@ public class MainActivity extends Activity {
         tasksCard.addView(coRow);
         addCard(page, tasksCard, 10);
 
+        // ---------- 强模式 ----------
+        page.addView(sectionLabel("强模式 · 设备所有者"));
+
+        final boolean ownerNow = Policy.isOwner(this);
+        LinearLayout strongCard = card();
+        LinearLayout shRow = row();
+        shRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout shCol = column(0, 0, 0, 0);
+        shCol.addView(Ui.tv(this, "设备所有者", 15.5f, Theme.text, Ui.MEDIUM));
+        TextView shSub = Ui.tv(this, ownerNow
+                        ? "已激活：被拦截的 App 从系统里隐藏，重启 / 关机 / 杀后台都不失效，在系统设置里也撤不掉。"
+                        : "未激活：现在是弱模式，靠无障碍「打开再拦」，能在系统设置里被关掉。激活后才是真锁。",
+                12, Theme.text3, Ui.REGULAR);
+        shSub.setLineSpacing(Ui.dp(this, 3), 1f);
+        shCol.addView(shSub, topLp(4));
+        shRow.addView(shCol, new LinearLayout.LayoutParams(0, WRAP, 1));
+        TextView shPill = Ui.pillText(this, ownerNow ? "已激活" : "未激活",
+                ownerNow ? Theme.accent : Theme.warn, ownerNow ? Theme.accentSoft : Theme.warnSoft);
+        LinearLayout.LayoutParams shplp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        shplp.leftMargin = Ui.dp(this, 10);
+        shRow.addView(shPill, shplp);
+        strongCard.addView(shRow);
+
+        if (ownerNow) {
+            strongCard.addView(Ui.divider(this), topLp(12));
+            TextView bypass = Ui.tv(this, "防绕过：最严\n· 被锁的 App 卸载不了，重新装也没用\n· 不能安装新 App（防止装极速版绕路）\n· 不能恢复出厂设置\n· 不能强行停止 / 清除数据 / 停用他律", 12.5f, Theme.text2, Ui.REGULAR);
+            bypass.setLineSpacing(Ui.dp(this, 5), 1f);
+            strongCard.addView(bypass, topLp(12));
+
+            TextView off = Ui.tv(this, "解除设备所有者（要手打短语）", 13, Theme.danger, Ui.MEDIUM);
+            off.setGravity(Gravity.CENTER);
+            off.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
+            off.setOnClickListener(v -> {
+                if (AppConfig.isStrictLocked(this)) {
+                    toast("严格模式锁定中，暂时不能解除设备所有者");
+                    return;
+                }
+                openTypingConfirm("解除设备所有者",
+                    "解除后，所有 App 会重新显示，防绕过限制全部撤掉，他律也会变回可随意卸载的普通应用。",
+                    "我要解除设备所有者", "解除并放行", () -> {
+                        Policy.clearOwner(this);
+                        try {
+                            StrongLock.releaseAll(this);
+                        } catch (Throwable ignored) {
+                        }
+                        toast("已解除设备所有者");
+                        showTab(TAB_SETTINGS);
+                    });
+            });
+            strongCard.addView(off, topLp(12));
+        } else {
+            TextView act = accentButton("用 Shizuku 激活（一次性）");
+            act.setOnClickListener(v -> openActivateSheet());
+            LinearLayout.LayoutParams alpp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 48));
+            alpp.topMargin = Ui.dp(this, 14);
+            strongCard.addView(act, alpp);
+            TextView hint = Ui.tv(this, "不用电脑：装好 Shizuku 并用无线调试启动，点上面按钮会自动执行激活命令。激活后就不需要 Shizuku 了。",
+                    11.5f, Theme.text3, Ui.REGULAR);
+            hint.setLineSpacing(Ui.dp(this, 3), 1f);
+            strongCard.addView(hint, topLp(10));
+            TextView adb = Ui.tv(this, "电脑也可以：" + Activate.ADB_CMD, 11.5f, Theme.text3, Ui.REGULAR);
+            adb.setTextIsSelectable(true);
+            strongCard.addView(adb, topLp(6));
+        }
+        addCard(page, strongCard, 10);
+
         // ---------- 守护状态 ----------
         page.addView(sectionLabel("守护状态"));
 
@@ -1302,8 +1691,13 @@ public class MainActivity extends Activity {
         stateCard.addView(Ui.divider(this));
 
         final boolean admin = isAdminActive();
-        stateCard.addView(stateRow("防卸载保护", admin ? "卸载前要先关闭设备管理员，多一道犹豫" : "可选：让卸载多一步确认",
-                admin ? "已启用" : "启用", admin, admin ? null : this::confirmAdmin));
+        if (Policy.isOwner(this)) {
+            stateCard.addView(stateRow("设备所有者", "强模式已激活：他律不能被卸载、不能被强行停止，系统设置里也撤不掉",
+                    "已激活", true, null));
+        } else {
+            stateCard.addView(stateRow("防卸载保护", admin ? "卸载前要先关闭设备管理员，多一道犹豫" : "可选：让卸载多一步确认",
+                    admin ? "已启用" : "启用", admin, admin ? null : this::confirmAdmin));
+        }
         if (Build.VERSION.SDK_INT >= 33 && !hasNotifPermission()) {
             stateCard.addView(Ui.divider(this));
             stateCard.addView(stateRow("通知权限", "常驻状态通知与守护失效提醒", "去授权", false,
@@ -1366,7 +1760,7 @@ public class MainActivity extends Activity {
             page.addView(pause, plp);
         }
 
-        TextView about = Ui.tv(this, "他律 3.0.0 · 没有网络权限，数据只存在本机", 11.5f, Theme.text3, Ui.REGULAR);
+        TextView about = Ui.tv(this, "他律 4.0.0 · 没有网络权限，数据只存在本机", 11.5f, Theme.text3, Ui.REGULAR);
         about.setGravity(Gravity.CENTER);
         page.addView(about, topLp(18));
 
@@ -1475,6 +1869,10 @@ public class MainActivity extends Activity {
         openTypingConfirm("暂停守护", "暂停后，短视频 App 不会再被拦截，状态通知也会消失。",
                 "我要放弃今天的自控", "确认暂停", () -> {
                     AppConfig.setGuardOn(this, false);
+                    try {
+                        StrongLock.enforceNow(this);
+                    } catch (Throwable ignored) {
+                    }
                     stopService(new Intent(this, KeeperService.class));
                     Resilience.cancelWatch(this);
                     Resilience.cancelRestart(this);
