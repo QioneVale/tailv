@@ -13,14 +13,14 @@ public class GuardAdmin extends DeviceAdminReceiver {
     @Override
     public CharSequence onDisableRequested(Context context, Intent intent) {
         if (AppConfig.isStrictLocked(context)) {
-            return "他律正处于严格模式锁定中。关闭防卸载保护后，你还需要在应用里手打短语才能暂停守护。";
+            return "他律正处于锁定期。关闭卸载保护后，你还需要在应用里手打短语才能暂停守护。";
         }
         return "关闭防卸载保护后，他律就更容易被卸载了。确定要关闭吗？";
     }
 
     @Override
     public void onDisabled(Context context, Intent intent) {
-        Toast.makeText(context, "防卸载保护已关闭", Toast.LENGTH_SHORT).show();
+        Toast.makeText(context, "卸载保护已关闭", Toast.LENGTH_SHORT).show();
     }
 
     @Override

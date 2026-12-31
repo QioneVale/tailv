@@ -21,9 +21,9 @@ import android.view.Gravity;
 import android.view.WindowManager;
 
 /**
- * 常驻前台服务：保持守护进程活着，显示今日剩余额度，并在无障碍服务被关掉时立刻告警。
+ * 常驻前台服务：保持守护进程活着，显示今日余量，并在无障碍被关掉时立刻告警。
  *
- * 从 3.0 起它还是「双保险」的第二道防线：如果无障碍被系统关掉、但用户授予了
+ * 从 3.0 起它还是兜底拦截的第二道防线：如果无障碍被系统关掉、但用户授予了
  * 悬浮窗 + 使用情况访问权限，它会定时看一眼前台是不是被拦截的 App，
  * 是的话就用系统悬浮窗把画面挡住（虽然不能替用户操作，但视频已经看不了了）。
  */
@@ -165,7 +165,7 @@ public class KeeperService extends Service implements LockOverlay.Listener {
     }
 
     private void checkFallback() {
-        // 强模式：App 已经被系统隐藏，不需要悬浮窗兜底；解锁窗口里的 App 更不能被盖住
+        // 系统锁：App 已经被系统隐藏，不需要悬浮窗兜底；解锁窗口里的 App 更不能被盖住
         if (Policy.isOwner(this)) {
             guardDownSince = 0L;
             hideFallback();
@@ -308,7 +308,7 @@ public class KeeperService extends Service implements LockOverlay.Listener {
         boolean strict = AppConfig.isStrictLocked(this);
         boolean strong = Policy.isOwner(this);
 
-        // 强模式：每次巡检顺便对齐系统里的隐藏状态（每 2 秒一次，是到点收回的兜底）
+        // 系统锁：每次巡检顺便对齐系统里的隐藏状态（每 2 秒一次，是到点收回的兜底）
         if (strong) {
             try {
                 StrongLock.enforceNow(this);
@@ -319,43 +319,43 @@ public class KeeperService extends Service implements LockOverlay.Listener {
         String text;
         boolean warning = false;
         if (!guardOn) {
-            text = "守护已暂停 · 点此恢复";
+            text = "守护已停用 · 点此恢复";
         } else if (strong) {
             long rem = StrongLock.revealRemainMs(this);
             if (rem > 0) {
-                text = "强模式 · 「" + AppConfig.appName(this, StrongLock.revealPkg(this))
-                        + "」解锁中，还剩 " + Ui.fmtShort(rem);
+                text = "「" + AppConfig.appName(this, StrongLock.revealPkg(this))
+                        + "」已放行，还剩 " + Ui.fmtShort(rem);
             } else if (AppConfig.forcedGateActive(this)) {
-                text = "强模式 · 已上锁 · 任务未完成 " + AppConfig.pendingTasksToday(this).size() + " 项";
+                text = "已锁定 · 事项还差 " + AppConfig.pendingTasksToday(this).size() + " 项";
             } else if (AppConfig.hardBlocked(this)) {
-                text = "强模式 · 今日完全封锁";
+                text = "已封锁 · 今日不开放";
             } else {
-                text = "强模式 · 已上锁 · 今日还剩 " + Ui.fmtShort(AppConfig.globalRemainMs(this));
+                text = "已锁定 · 今日余量 " + Ui.fmtShort(AppConfig.globalRemainMs(this));
             }
-            if (strict) text += " · 严格模式";
+            if (strict) text += " · 锁定期";
         } else if (!acc) {
             if (setupDone) {
                 warning = true;
                 boolean fb = canFallback();
                 text = strict
-                        ? "⚠ 无障碍守护被关闭，严格模式锁定中" + (fb ? " · 双保险拦截中" : "") + " · 点此重新开启"
-                        : "⚠ 无障碍服务未开启" + (fb ? "，双保险拦截中" : "，拦截没有生效") + " · 点此开启";
+                        ? "⚠ 无障碍被关闭，锁定期中" + (fb ? " · 兜底拦截中" : "") + " · 点此重新开启"
+                        : "⚠ 无障碍未开启" + (fb ? "，兜底拦截中" : "，守护未生效") + " · 点此开启";
             } else {
                 text = "等待开启无障碍服务 · 点此完成设置";
             }
         } else {
             long remain = AppConfig.globalRemainMs(this);
             if (AppConfig.hardBlocked(this)) {
-                text = "守护中 · 今日完全封锁";
+                text = "守护中 · 今日封锁";
             } else {
                 text = remain <= 0
-                        ? "守护中 · 今日额度已用完"
+                        ? "守护中 · 今日已尽"
                         : "守护中 · 今日还剩 " + Ui.fmtShort(remain);
             }
             if (AppConfig.forcedGateActive(this)) {
-                text += " · 任务未完成 " + AppConfig.pendingTasksToday(this).size() + " 项";
+                text += " · 事项还差 " + AppConfig.pendingTasksToday(this).size() + " 项";
             }
-            if (strict) text += " · 严格模式";
+            if (strict) text += " · 锁定期";
         }
 
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
@@ -369,8 +369,8 @@ public class KeeperService extends Service implements LockOverlay.Listener {
         if (warning && !wasWarning) {
             lastText = "";
             Notification alert = buildStatus(
-                    strict ? "严格模式锁定中：请立即重新开启无障碍守护。"
-                            : "无障碍守护被关闭了，短视频拦截已经停止。点此一键回到无障碍设置，重新打开「他律」。",
+                    strict ? "锁定期中：请立即重新开启无障碍。"
+                            : "无障碍被关闭了，守护已经停止。点此回到无障碍设置，重新打开「他律」。",
                     CHANNEL_ALERT);
             alert.flags |= Notification.FLAG_AUTO_CANCEL;
             nm.notify(ALERT_ID, alert);

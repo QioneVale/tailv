@@ -30,9 +30,6 @@ public final class AppConfig {
     public static final int DEF_SESSION = 5;
     public static final int DEF_REST = 5;
     public static final int DEF_COOLDOWN = 30;
-    public static final int DEF_MATH_COUNT = 2;
-    public static final int DEF_HOLD_SEC = 8;
-    public static final String DEF_COPY = "我不是真的想看，我只是想逃避现在。";
 
     private AppConfig() {
     }
@@ -152,105 +149,6 @@ public final class AppConfig {
     public static void setRestEnabled(Context c, boolean v) {
         sp(c).edit().putBoolean("rest_enabled", v).apply();
     }
-
-    /** true（默认）= 每次打开被拦截的 App 都要重新过关；false = 每天只过一关。 */
-    public static boolean gateEveryTime(Context c) {
-        return sp(c).getBoolean("gate_every_time", true);
-    }
-
-    public static void setGateEveryTime(Context c, boolean v) {
-        sp(c).edit().putBoolean("gate_every_time", v).apply();
-    }
-
-    // 每天过关记录：当天已经闯过关的 App，在额度没用完之前不再打扰
-
-    public static boolean gatePassedToday(Context c, String pkg) {
-        if (pkg == null || pkg.isEmpty()) return false;
-        return today().equals(sp(c).getString("gate_pass_" + pkg, ""));
-    }
-
-    public static void markGatePassed(Context c, String pkg) {
-        if (pkg == null || pkg.isEmpty()) return;
-        SharedPreferences p = sp(c);
-        SharedPreferences.Editor e = p.edit().putString("gate_pass_" + pkg, today());
-        // 顺手清掉旧日期的记录，别让 key 越攒越多
-        String t = today();
-        for (String k : new HashSet<>(p.getAll().keySet())) {
-            if (k.startsWith("gate_pass_") && !t.equals(String.valueOf(p.getAll().get(k)))) {
-                e.remove(k);
-            }
-        }
-        e.apply();
-    }
-
-    public static void clearGatePassed(Context c, String pkg) {
-        if (pkg == null || pkg.isEmpty()) return;
-        sp(c).edit().remove("gate_pass_" + pkg).apply();
-    }
-
-    // ------------------------------------------------------------ 解锁前要完成的事
-
-    public static boolean taskCopy(Context c) {
-        return sp(c).getBoolean("task_copy", true);
-    }
-
-    public static void setTaskCopy(Context c, boolean v) {
-        sp(c).edit().putBoolean("task_copy", v).apply();
-    }
-
-    public static String copyText(Context c) {
-        String s = sp(c).getString("copy_text", DEF_COPY);
-        return (s == null || s.trim().isEmpty()) ? DEF_COPY : s;
-    }
-
-    public static void setCopyText(Context c, String v) {
-        String s = v == null ? "" : v.trim();
-        if (s.isEmpty()) s = DEF_COPY;
-        if (s.length() > 30) s = s.substring(0, 30);
-        sp(c).edit().putString("copy_text", s).apply();
-    }
-
-    public static boolean taskMath(Context c) {
-        return sp(c).getBoolean("task_math", false);
-    }
-
-    public static void setTaskMath(Context c, boolean v) {
-        sp(c).edit().putBoolean("task_math", v).apply();
-    }
-
-    public static int mathCount(Context c) {
-        return clamp(sp(c).getInt("math_count", DEF_MATH_COUNT), 1, 5);
-    }
-
-    public static void setMathCount(Context c, int v) {
-        sp(c).edit().putInt("math_count", clamp(v, 1, 5)).apply();
-    }
-
-    public static boolean taskHold(Context c) {
-        return sp(c).getBoolean("task_hold", false);
-    }
-
-    public static void setTaskHold(Context c, boolean v) {
-        sp(c).edit().putBoolean("task_hold", v).apply();
-    }
-
-    public static int holdSec(Context c) {
-        return clamp(sp(c).getInt("hold_sec", DEF_HOLD_SEC), 3, 20);
-    }
-
-    public static void setHoldSec(Context c, int v) {
-        sp(c).edit().putInt("hold_sec", clamp(v, 3, 20)).apply();
-    }
-
-    /** 需要完成的题目类型列表：copy / math / hold。 */
-    public static List<String> taskQueue(Context c) {
-        List<String> q = new ArrayList<>();
-        if (taskCopy(c)) q.add("copy");
-        if (taskMath(c)) q.add("math");
-        if (taskHold(c)) q.add("hold");
-        return q;
-    }
-
 
     // ------------------------------------------------------------ 今日任务 / 强制解锁
 

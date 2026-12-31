@@ -118,12 +118,12 @@ public class AppPickerActivity extends Activity {
         back.setOnClickListener(v -> finish());
         top.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
 
-        TextView title = Ui.tv(this, "添加 App", 20, Theme.text, Ui.HEAVY);
+        TextView title = Ui.tv(this, "选择应用", 20, Theme.text, Ui.HEAVY);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, WRAP, 1);
         tlp.setMargins(Ui.dp(this, 12), 0, 0, 0);
         top.addView(title, tlp);
 
-        countPill = Ui.pillText(this, "已拦截 0 个", Theme.accent, Theme.accentSoft);
+        countPill = Ui.pillText(this, "已限制 0 个", Theme.accent, Theme.accentSoft);
         top.addView(countPill);
         root.addView(top);
 
@@ -216,16 +216,16 @@ public class AppPickerActivity extends Activity {
 
     private void updateCount() {
         if (countPill == null) return;
-        countPill.setText("已拦截 " + AppConfig.blocked(this).size() + " 个");
+        countPill.setText("已限制 " + AppConfig.blocked(this).size() + " 个");
     }
 
     /** 把 App 放出拦截名单需要手打短语，避免顺手就解掉。 */
     private void confirmUnlock(final Item it, final Runnable after) {
-        final String phrase = "我要放弃拦截";
+        final String phrase = "我要解除限制";
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(Ui.dp(this, 20), Ui.dp(this, 6), Ui.dp(this, 20), 0);
-        TextView desc = Ui.tv(this, "移出后，打开「" + it.label + "」不会再被拦，也不会再计时。\n确定要移出，请输入：" + phrase,
+        TextView desc = Ui.tv(this, "解除后，打开「" + it.label + "」不再受限，也不再计时。\n确定要解除，请输入：" + phrase,
                 13.5f, Theme.text2, Ui.REGULAR);
         desc.setLineSpacing(Ui.dp(this, 4), 1f);
         box.addView(desc);
@@ -244,12 +244,12 @@ public class AppPickerActivity extends Activity {
         box.addView(input, ilp);
 
         final AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle("移出拦截")
+                .setTitle("解除限制")
                 .setView(box)
                 .setNegativeButton("取消", null)
-                .setPositiveButton("移出", (d, w) -> {
+                .setPositiveButton("解除", (d, w) -> {
                     AppConfig.unlockApp(this, it.pkg);
-                    Toast.makeText(this, "已移出拦截：" + it.label, Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "已解除限制：" + it.label, Toast.LENGTH_SHORT).show();
                     after.run();
                 })
                 .create();
@@ -353,7 +353,7 @@ public class AppPickerActivity extends Activity {
                 boolean isLocked = AppConfig.blocked(AppPickerActivity.this).contains(it.pkg);
                 if (isLocked) {
                     if (AppConfig.isStrictLocked(AppPickerActivity.this)) {
-                        Toast.makeText(AppPickerActivity.this, "严格模式锁定中，暂时不能移出拦截", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(AppPickerActivity.this, "锁定期内不可更改", Toast.LENGTH_SHORT).show();
                         return;
                     }
                     confirmUnlock(it, () -> {
@@ -362,7 +362,7 @@ public class AppPickerActivity extends Activity {
                     });
                 } else {
                     AppConfig.lockApp(AppPickerActivity.this, it.pkg);
-                    Toast.makeText(AppPickerActivity.this, "已加入拦截：" + it.label, Toast.LENGTH_SHORT).show();
+                    Toast.makeText(AppPickerActivity.this, "已限制：" + it.label, Toast.LENGTH_SHORT).show();
                     updateCount();
                     notifyDataSetChanged();
                 }

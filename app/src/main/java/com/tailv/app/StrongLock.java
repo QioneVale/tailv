@@ -14,7 +14,7 @@ import java.util.Set;
 /**
  * 强模式（设备所有者）的封锁内核。
  *
- * 状态很简单：被拦截的 App 默认被系统隐藏；只有通过他律里的「任务 + 闯关」后，
+ * 状态很简单：被限制的 App 默认被系统隐藏；只有在他律里静候过、并且事项做完之后，
  * 才把它放出来一段时间（{@link AppConfig#revealUntil}），到点重新隐藏。
  * 隐藏是系统级状态，所以不需要无障碍、不需要悬浮窗，也不怕划后台 / 重启。
  */
@@ -153,7 +153,6 @@ public final class StrongLock {
         long g = Math.min(ms, AppConfig.grantableMs(c, pkg));
         if (g < 60000L) return 0L;
         AppConfig.addUsageMs(c, pkg, g);
-        AppConfig.markGatePassed(c, pkg);
         long nowWall = System.currentTimeMillis();
         long until = nowWall + g;
         AppConfig.setReveal(c, pkg, until);

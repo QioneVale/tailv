@@ -24,10 +24,10 @@ public class AuraView extends View {
         if (w == lastW && h == lastH && main != null) return;
         lastW = w;
         lastH = h;
-        int c1 = Theme.alpha(Theme.accent, Theme.dark ? 0.13f : 0.12f);
+        int c1 = Theme.alpha(Theme.accent, Theme.dark ? 0.12f : 0.11f);
         main = new RadialGradient(0, 0, w * 0.68f, new int[]{c1, c1 & 0x00FFFFFF}, null, Shader.TileMode.CLAMP);
-        int blue = Theme.mix(Theme.accent, 0xFF3E6BFF, 0.72f);
-        int c2 = Theme.alpha(blue, Theme.dark ? 0.08f : 0.07f);
+        int second = Theme.mix(Theme.accent, Theme.dark ? 0xFF3A2A1B : 0xFF8B5A33, 0.62f);
+        int c2 = Theme.alpha(second, Theme.dark ? 0.07f : 0.06f);
         sub = new RadialGradient(0, 0, w * 0.58f, new int[]{c2, c2 & 0x00FFFFFF}, null, Shader.TileMode.CLAMP);
     }
 

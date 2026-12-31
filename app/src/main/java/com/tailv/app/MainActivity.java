@@ -330,9 +330,10 @@ public class MainActivity extends Activity {
         refreshHome();
 
         // 规则摘要（一行）
-        String caps = AppConfig.hardBlocked(this) ? "完全封锁 · 今天不给解锁"
-                : ("单次 " + AppConfig.sessionMin(this) + " 分钟 · 休息 " + (AppConfig.restEnabled(this) ? AppConfig.restMin(this) + " 分钟" : "关")
-                + " · 冷静 " + AppConfig.cooldownSec(this) + " 秒");
+        String caps = AppConfig.hardBlocked(this) ? "今日封锁 · 不提供解锁"
+                : ("每次 " + AppConfig.sessionMin(this) + " 分 · 歇息 "
+                + (AppConfig.restEnabled(this) ? AppConfig.restMin(this) + " 分" : "关")
+                + " · 静候 " + AppConfig.cooldownSec(this) + " 秒");
         TextView capTv = Ui.tv(this, caps, 11.5f, Theme.text3, Ui.MEDIUM);
         capTv.setGravity(Gravity.CENTER);
         capTv.setLetterSpacing(0.04f);
@@ -387,7 +388,7 @@ public class MainActivity extends Activity {
     private void refreshHome() {
         if (homeRing == null) return;
         if (AppConfig.hardBlocked(this)) {
-            homeRing.setData("完全封锁", "0", "今天不给解锁", 1f, Theme.danger);
+            homeRing.setData("今日封锁", "—", "明日重置", 1f, Theme.danger);
         } else {
             long used = AppConfig.totalUsedMs(this, AppConfig.today());
             long budgetMs = AppConfig.dailyMin(this) * 60000L;
@@ -395,8 +396,8 @@ public class MainActivity extends Activity {
             boolean over = used >= budgetMs && used > 0;
             float p = budgetMs <= 0 ? 0f : Math.min(1f, used / (float) budgetMs);
             long remMin = (Math.max(0L, remain) + 59999L) / 60000L;
-            homeRing.setData(over ? "今天额度用完" : "今天还能刷",
-                    String.valueOf(remMin), over ? "明天再来" : "分钟", p, over ? Theme.danger : Theme.accent);
+            homeRing.setData(over ? "今日已尽" : "今日余量",
+                    String.valueOf(remMin), over ? "明日重置" : "分钟", p, over ? Theme.danger : Theme.accent);
         }
         applyStatusPill();
     }
@@ -409,36 +410,36 @@ public class MainActivity extends Activity {
         String s;
         int fg, bg;
         if (!on) {
-            s = "已暂停";
+            s = "已停用";
             fg = Theme.warn;
             bg = Theme.warnSoft;
         } else if (owner) {
             long rem = StrongLock.revealRemainMs(this);
             if (rem > 0) {
-                s = "解锁中 " + Ui.fmtClock(rem);
+                s = "已放行 " + Ui.fmtClock(rem);
                 fg = Theme.warn;
                 bg = Theme.warnSoft;
             } else {
-                s = "已上锁";
+                s = "已锁定";
                 fg = Theme.accent;
                 bg = Theme.accentSoft;
             }
         } else if (!acc) {
             if (fallbackReady()) {
-                s = "双保险拦截";
+                s = "兜底拦截";
                 fg = Theme.warn;
                 bg = Theme.warnSoft;
             } else {
-                s = "未就绪";
+                s = "未生效";
                 fg = Theme.danger;
                 bg = Theme.dangerSoft;
             }
         } else if (AppConfig.hardBlocked(this)) {
-            s = "完全封锁";
+            s = "今日封锁";
             fg = Theme.accent;
             bg = Theme.accentSoft;
         } else if (AppConfig.globalRemainMs(this) <= 0) {
-            s = "额度用完";
+            s = "今日已尽";
             fg = Theme.danger;
             bg = Theme.dangerSoft;
         } else {
@@ -460,7 +461,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 首页的应用锁：一排图标，点一下就去闯关 / 打开。 */
+    /** 首页的受限应用：一排图标，点一下就去静候 / 打开。 */
     private View homeAppsCard() {
         LinearLayout card = card();
         final boolean owner = Policy.isOwner(this);
@@ -477,12 +478,12 @@ public class MainActivity extends Activity {
             ic.addView(iv, new FrameLayout.LayoutParams(Ui.dp(this, 17), Ui.dp(this, 17), Gravity.CENTER));
             r.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
             LinearLayout col = column(0, 0, 0, 0);
-            col.addView(Ui.tv(this, "还没上真锁", 15, Theme.text, Ui.MEDIUM));
+            col.addView(Ui.tv(this, "系统锁未开启", 15, Theme.text, Ui.MEDIUM));
             col.addView(Ui.tv(this, "关掉无障碍就绕过去了", 11.5f, Theme.text3, Ui.REGULAR), topLp(3));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP, 1f);
             clp.leftMargin = Ui.dp(this, 12);
             r.addView(col, clp);
-            TextView go = smallPill("开启真锁", Theme.onAccent, Theme.accent);
+            TextView go = smallPill("去开启", Theme.onAccent, Theme.accent);
             go.setOnClickListener(v -> showTab(TAB_SETTINGS));
             r.addView(go);
             card.addView(r);
@@ -492,7 +493,7 @@ public class MainActivity extends Activity {
         Set<String> blocked = AppConfig.blocked(this);
         LinearLayout head = row();
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView h = Ui.tv(this, "应用锁", 12.5f, Theme.text2, Ui.MEDIUM);
+        TextView h = Ui.tv(this, "受限应用", 12.5f, Theme.text2, Ui.MEDIUM);
         h.setLetterSpacing(0.1f);
         head.addView(h);
         head.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
@@ -508,7 +509,7 @@ public class MainActivity extends Activity {
             r.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(MATCH, WRAP);
             rlp.topMargin = Ui.dp(this, 12);
-            r.addView(Ui.tv(this, "还没拦任何 App", 13.5f, Theme.text2, Ui.REGULAR), new LinearLayout.LayoutParams(0, WRAP, 1f));
+            r.addView(Ui.tv(this, "还没有受限应用", 13.5f, Theme.text2, Ui.REGULAR), new LinearLayout.LayoutParams(0, WRAP, 1f));
             TextView go = Ui.tv(this, "去添加", 13, Theme.accent, Ui.MEDIUM);
             go.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), 0, Ui.dp(this, 4));
             go.setOnClickListener(v -> showTab(TAB_APPS));
@@ -592,14 +593,14 @@ public class MainActivity extends Activity {
         LinearLayout col = column(0, 0, 0, 0);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP, 1f);
         clp.leftMargin = Ui.dp(this, 14);
-        col.addView(Ui.tv(this, "今日任务", 13.5f, Theme.text, Ui.MEDIUM));
+        col.addView(Ui.tv(this, "今日事项", 13.5f, Theme.text, Ui.MEDIUM));
         String sub = all.isEmpty() ? "添加第一件事" : (pending.isEmpty() ? "全部完成" : "还差 " + pending.size() + " 项");
         col.addView(Ui.tv(this, sub, 11.5f,
                 all.isEmpty() ? Theme.text3 : (pending.isEmpty() ? Theme.accent : Theme.warn), Ui.REGULAR), topLp(3));
         r.addView(col, clp);
 
         if (forced && !pending.isEmpty()) {
-            r.addView(Ui.pillText(this, "强制", Theme.warn, Theme.warnSoft));
+            r.addView(Ui.pillText(this, "优先", Theme.warn, Theme.warnSoft));
         }
         if (all.isEmpty()) {
             FrameLayout plus = new FrameLayout(this);
@@ -620,11 +621,11 @@ public class MainActivity extends Activity {
         LinearLayout c = card();
         LinearLayout head = row();
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView h = Ui.tv(this, "最近 7 天", 12.5f, Theme.text2, Ui.MEDIUM);
+        TextView h = Ui.tv(this, "近七日", 12.5f, Theme.text2, Ui.MEDIUM);
         h.setLetterSpacing(0.1f);
         head.addView(h);
         head.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        head.addView(Ui.tv(this, "今天 " + Ui.fmtShort(AppConfig.totalUsedMs(this, AppConfig.today())),
+        head.addView(Ui.tv(this, "今日 " + Ui.fmtShort(AppConfig.totalUsedMs(this, AppConfig.today())),
                 11.5f, Theme.text3, Ui.MEDIUM));
         c.addView(head);
 
@@ -636,33 +637,6 @@ public class MainActivity extends Activity {
         chlp.topMargin = Ui.dp(this, 16);
         c.addView(chart, chlp);
 
-        Map<String, Long> usage = AppConfig.getUsage(this, AppConfig.today());
-        List<Map.Entry<String, Long>> entries = new ArrayList<>();
-        for (Map.Entry<String, Long> e : usage.entrySet()) {
-            if (e.getValue() != null && e.getValue() > 0) entries.add(e);
-        }
-        entries.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
-        if (!entries.isEmpty()) {
-            c.addView(inCardDivider(12, 6));
-            for (int i = 0; i < entries.size(); i++) {
-                final String pkg = entries.get(i).getKey();
-                long ms = entries.get(i).getValue();
-                LinearLayout r = row();
-                r.setGravity(Gravity.CENTER_VERTICAL);
-                r.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
-                ImageView icon = new ImageView(this);
-                Drawable d = loadIcon(pkg);
-                if (d != null) icon.setImageDrawable(d);
-                else icon.setImageResource(R.drawable.ic_stat_shield);
-                r.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22)));
-                TextView name = Ui.tv(this, AppConfig.appName(this, pkg), 13, Theme.text, Ui.MEDIUM);
-                LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, WRAP, 1f);
-                nlp.leftMargin = Ui.dp(this, 10);
-                r.addView(name, nlp);
-                r.addView(Ui.tv(this, Ui.fmtShort(ms), 12.5f, Theme.accent, Ui.MEDIUM));
-                c.addView(r);
-            }
-        }
         return c;
     }
 
@@ -679,12 +653,12 @@ public class MainActivity extends Activity {
 
     private void openGate(String pkg) {
         if (!Policy.isOwner(this)) {
-            toast("先激活真锁");
+            toast("先开启系统锁");
             showTab(TAB_SETTINGS);
             return;
         }
         if (!AppConfig.guardOn(this)) {
-            toast("守护已暂停");
+            toast("守护已停用");
             return;
         }
         Intent i = new Intent(this, GateActivity.class);
@@ -699,12 +673,12 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {
         }
     }
-    // ------------------------------------------------------------ 激活真锁
+    // ------------------------------------------------------------ 开启系统锁
 
     private void openActivateSheet() {
         LinearLayout c = column(0, 0, 0, 0);
-        c.addView(Ui.tv(this, "激活真锁", 22, Theme.text, Ui.HEAVY));
-        c.addView(Ui.tv(this, "一次设置，之后不再需要 Shizuku，重启也不丢。", 12.5f, Theme.text2, Ui.REGULAR), topLp(8));
+        c.addView(Ui.tv(this, "开启系统锁", 22, Theme.text, Ui.HEAVY));
+        c.addView(Ui.tv(this, "一次开启，之后不再需要 Shizuku，重启也不会丢。", 12.5f, Theme.text2, Ui.REGULAR), topLp(8));
 
         String[] steps = {
                 "装好 Shizuku",
@@ -726,19 +700,20 @@ public class MainActivity extends Activity {
             c.addView(r, rlp);
         }
 
-        c.addView(Ui.tv(this, "手机里不能有登录账号（小米 / 华为等）", 12, Theme.warn, Ui.MEDIUM), topLp(14));
+        c.addView(Ui.tv(this, "手机里不能有其他用户（手机分身 / 应用双开 / 隐私空间），也不能有登录账号",
+                12, Theme.warn, Ui.MEDIUM), topLp(14));
 
         final Sheet sheet = new Sheet(this, overlayHost);
         String label;
         if (!Activate.shizukuInstalled(this)) label = "还没有安装 Shizuku";
         else if (!Activate.shizukuRunning()) label = "打开 Shizuku 启动服务";
-        else label = "用 Shizuku 激活";
+        else label = "用 Shizuku 开启";
         TextView go = accentButton(label);
         go.setOnClickListener(v -> {
             if (!Activate.shizukuRunning()) {
                 if (Activate.shizukuInstalled(this)) {
                     Activate.openShizuku(this);
-                    toast("启动服务后再回来点激活");
+                    toast("启动服务后再回来点开启");
                 } else {
                     toast("请先安装 Shizuku");
                 }
@@ -771,7 +746,7 @@ public class MainActivity extends Activity {
     }
 
     private void runActivation() {
-        toast("正在激活，请稍等…");
+        toast("正在开启，请稍等…");
         new Thread(() -> {
             try {
                 DevicePolicyManager d = Policy.dpm(this);
@@ -782,25 +757,119 @@ public class MainActivity extends Activity {
             }
             final String out = Activate.runDpm();
             final boolean ok = Policy.isOwner(this);
-            runOnUiThread(() -> showActivationResult(ok, out));
+            final boolean multi = !ok && Activate.multiUserError(out);
+            final boolean account = !ok && !multi && Activate.accountError(out);
+            final List<Activate.UserEntry> users = multi ? Activate.listUsers() : null;
+            runOnUiThread(() -> {
+                if (ok) showActivationResult(true, out, false);
+                else if (multi) showMultiUserSheet(users);
+                else showActivationResult(false, out, account);
+            });
         }, "tailv-activate").start();
     }
 
-    private void showActivationResult(boolean ok, String out) {
+    /** 多用户拦截：列出设备上的其他用户，允许逐个移除后再试。 */
+    private void showMultiUserSheet(final List<Activate.UserEntry> users) {
+        LinearLayout c = column(0, 0, 0, 0);
+        c.addView(Ui.tv(this, "系统锁没有开启", 22, Theme.danger, Ui.HEAVY));
+        c.addView(Ui.tv(this, "设备上还有其他用户（手机分身 / 应用双开 / 隐私空间）。\n删掉它们之后才允许开启系统锁。",
+                12.5f, Theme.warn, Ui.REGULAR), topLp(8));
+
+        LinearLayout list = listCard();
+        int extra = 0;
+        for (final Activate.UserEntry u : users) {
+            if (u.id == 0 || u.current) continue;
+            extra++;
+            LinearLayout r = row();
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
+            LinearLayout col = column(0, 0, 0, 0);
+            String name = (u.name == null || u.name.trim().isEmpty()) ? "其他用户" : u.name.trim();
+            col.addView(Ui.tv(this, name, 15, Theme.text, Ui.MEDIUM));
+            col.addView(Ui.tv(this, "用户 " + u.id, 11.5f, Theme.text3, Ui.REGULAR), topLp(3));
+            r.addView(col, new LinearLayout.LayoutParams(0, WRAP, 1f));
+            TextView rm = smallPill("移除", Theme.danger, Theme.dangerSoft);
+            rm.setOnClickListener(v -> confirmRemoveUser(u));
+            r.addView(rm);
+            list.addView(r);
+            if (u != users.get(users.size() - 1)) list.addView(Ui.divider(this));
+        }
+        if (extra == 0) {
+            list.addView(Ui.tv(this, "没读到其他用户。可以手动到系统设置里检查分身 / 双开。", 13, Theme.text2, Ui.REGULAR));
+        }
+        c.addView(list, topLp(14));
+
+        c.addView(Ui.tv(this, "也可以自己删：设置 → 手机分身 / 应用双开 / 隐私空间。\n注意：移除分身会清空它里面的全部数据。",
+                11.5f, Theme.text3, Ui.REGULAR), topLp(12));
+
+        final Sheet sheet = new Sheet(this, overlayHost);
+        TextView retry = accentButton("重新尝试");
+        retry.setOnClickListener(v -> {
+            sheet.dismiss();
+            runActivation();
+        });
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 52));
+        rlp.topMargin = Ui.dp(this, 16);
+        c.addView(retry, rlp);
+
+        TextView close = Ui.tv(this, "关闭", 14, Theme.text2, Ui.MEDIUM);
+        close.setGravity(Gravity.CENTER);
+        close.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 4));
+        close.setOnClickListener(v -> sheet.dismiss());
+        c.addView(close);
+
+        sheet.show(c);
+    }
+
+    private void confirmRemoveUser(final Activate.UserEntry u) {
+        final String name = (u.name == null || u.name.trim().isEmpty()) ? "其他用户" : u.name.trim();
+        LinearLayout c = column(0, 0, 0, 0);
+        c.addView(Ui.tv(this, "移除「" + name + "」", 22, Theme.text, Ui.HEAVY));
+        c.addView(Ui.tv(this, "用户 " + u.id + " 里的数据会被全部清空，且不可恢复。里面的应用、照片、文件都会消失。",
+                12.5f, Theme.warn, Ui.REGULAR), topLp(8));
+
+        final Sheet sheet = new Sheet(this, overlayHost);
+        TextView go = accentButton("确认移除");
+        go.setOnClickListener(v -> {
+            sheet.dismiss();
+            toast("正在移除…");
+            new Thread(() -> {
+                final String res = Activate.removeUser(u.id);
+                runOnUiThread(() -> {
+                    toast(res != null && res.contains("Error") ? "移除失败，请到系统设置里手动删除" : "已移除，重新尝试开启…");
+                    handler.postDelayed(this::runActivation, 900L);
+                });
+            }, "tailv-rmuser").start();
+        });
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 52));
+        glp.topMargin = Ui.dp(this, 16);
+        c.addView(go, glp);
+
+        TextView cancel = Ui.tv(this, "先不移除", 14, Theme.text2, Ui.MEDIUM);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 4));
+        cancel.setOnClickListener(v -> sheet.dismiss());
+        c.addView(cancel);
+
+        sheet.show(c);
+    }
+
+    private void showActivationResult(boolean ok, String out, boolean accountIssue) {
         if (ok) {
             try {
                 StrongLock.enforceNow(this);
             } catch (Throwable ignored) {
             }
             KeeperService.start(this);
-            toast("真锁已开启");
-            showTab(TAB_APPS);
+            toast("系统锁已开启");
         }
         LinearLayout c = column(0, 0, 0, 0);
-        c.addView(Ui.tv(this, ok ? "真锁已开启" : "激活没有成功", 22, ok ? Theme.text : Theme.danger, Ui.HEAVY));
-        c.addView(Ui.tv(this, ok ? "去「拦截」页把抖音加进来，它会立刻从系统里消失。"
-                        : "常见原因：手机里还有登录账号、已有别的设备所有者、Shizuku 已停止。",
-                12.5f, ok ? Theme.text2 : Theme.warn, Ui.REGULAR), topLp(8));
+        c.addView(Ui.tv(this, ok ? "系统锁已开启" : "系统锁没有开启", 22, ok ? Theme.text : Theme.danger, Ui.HEAVY));
+        String desc;
+        if (ok) desc = "去「限制」页把抖音加进来，它会立刻从系统里消失。";
+        else if (accountIssue) desc = "系统提示设备上还有登录账号。到「设置 → 账号」把账号退掉后再试。";
+        else desc = "常见原因：已有别的系统锁、Shizuku 已停止。可以再点一次开启重试。";
+        c.addView(Ui.tv(this, desc, 12.5f, ok ? Theme.text2 : Theme.warn, Ui.REGULAR), topLp(8));
 
         TextView log = Ui.tv(this, out, 11.5f, Theme.text3, Ui.REGULAR);
         log.setTextIsSelectable(true);
@@ -810,14 +879,23 @@ public class MainActivity extends Activity {
         c.addView(log, topLp(12));
 
         final Sheet sheet = new Sheet(this, overlayHost);
-        TextView close = accentButton(ok ? "去添加 App" : "知道了");
+        TextView close = accentButton(ok ? "去添加应用" : "重新尝试");
         close.setOnClickListener(v -> {
             sheet.dismiss();
-            showTab(ok ? TAB_APPS : TAB_SETTINGS);
+            if (ok) showTab(TAB_APPS);
+            else runActivation();
         });
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 52));
         clp.topMargin = Ui.dp(this, 16);
         c.addView(close, clp);
+
+        if (!ok) {
+            TextView back = Ui.tv(this, "关闭", 14, Theme.text2, Ui.MEDIUM);
+            back.setGravity(Gravity.CENTER);
+            back.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 4));
+            back.setOnClickListener(v -> sheet.dismiss());
+            c.addView(back);
+        }
         sheet.show(c);
     }
 
@@ -829,7 +907,7 @@ public class MainActivity extends Activity {
 
         LinearLayout head = row();
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(title("任务"), new LinearLayout.LayoutParams(0, WRAP, 1f));
+        head.addView(title("事项"), new LinearLayout.LayoutParams(0, WRAP, 1f));
         FrameLayout addBtn = new FrameLayout(this);
         addBtn.setBackground(Ui.rippleCircle(Theme.accent, Theme.alpha(0xFFFFFFFF, 0.25f), this));
         ImageView ai = new ImageView(this);
@@ -854,12 +932,12 @@ public class MainActivity extends Activity {
                 List<AppConfig.Task> p = AppConfig.pendingTasksToday(this);
                 if (!p.isEmpty()) {
                     b.setChecked(true);
-                    openTypingConfirm("关闭强制模式",
-                            "今天还差 " + p.size() + " 项。关掉后，视频 App 马上就能解锁。",
-                            "我要放弃今天的目标", "关闭强制模式",
+                    openTypingConfirm("关闭事项优先",
+                            "今天还差 " + p.size() + " 项。关掉后，受限应用马上就能解锁。",
+                            "我要放弃剩余事项", "关闭事项目标",
                             () -> {
                                 AppConfig.setForcedMode(this, false);
-                                toast("强制模式已关闭");
+                                toast("事项优先已关闭");
                                 showTab(TAB_TASKS);
                             });
                     return;
@@ -868,9 +946,9 @@ public class MainActivity extends Activity {
             AppConfig.setForcedMode(this, checked);
             b.post(this::rebuild);
         });
-        forceCard.addView(switchRow("强制模式", "没做完，不能解锁视频", forceSw));
+        forceCard.addView(switchRow("事项优先", "没做完，就不解锁", forceSw));
         if (forced && all.isEmpty()) {
-            forceCard.addView(Ui.tv(this, "先加一个任务，强制模式才会生效", 11.5f, Theme.warn, Ui.MEDIUM), topLp(6));
+            forceCard.addView(Ui.tv(this, "先加一件事项，事项优先才会生效", 11.5f, Theme.warn, Ui.MEDIUM), topLp(6));
         }
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(MATCH, WRAP);
         flp.topMargin = Ui.dp(this, 16);
@@ -889,8 +967,8 @@ public class MainActivity extends Activity {
             ic.addView(iv, new FrameLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30), Gravity.CENTER));
             empty.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 68), Ui.dp(this, 68)));
 
-            empty.addView(Ui.tv(this, "还没有任务", 16, Theme.text, Ui.MEDIUM), topLp(16));
-            TextView add = accentButton("添加任务");
+            empty.addView(Ui.tv(this, "还没有事项", 16, Theme.text, Ui.MEDIUM), topLp(16));
+            TextView add = accentButton("添加事项");
             add.setOnClickListener(v -> openTaskAddSheet());
             LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(this, 168), Ui.dp(this, 48));
             alp.topMargin = Ui.dp(this, 20);
@@ -908,7 +986,7 @@ public class MainActivity extends Activity {
             prlp.rightMargin = Ui.dp(this, 4);
             LinearLayout ph = row();
             ph.setGravity(Gravity.CENTER_VERTICAL);
-            TextView today = Ui.tv(this, "今天", 12, Theme.text3, Ui.MEDIUM);
+            TextView today = Ui.tv(this, "今日", 12, Theme.text3, Ui.MEDIUM);
             today.setLetterSpacing(0.1f);
             ph.addView(today);
             ph.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
@@ -942,13 +1020,13 @@ public class MainActivity extends Activity {
             llp.topMargin = Ui.dp(this, 14);
             page.addView(listCard, llp);
 
-            TextView note = Ui.tv(this, "点一下完成 · 点 × 删除", 11.5f, Theme.text3, Ui.REGULAR);
+            TextView note = Ui.tv(this, "轻点完成 · 点 × 移除", 11.5f, Theme.text3, Ui.REGULAR);
             note.setGravity(Gravity.CENTER);
             page.addView(note, topLp(12));
         }
 
         if (strict) {
-            TextView lock = Ui.tv(this, "严格模式中：暂时不能改", 11.5f, Theme.warn, Ui.REGULAR);
+            TextView lock = Ui.tv(this, "锁定期内暂不能更改", 11.5f, Theme.warn, Ui.REGULAR);
             lock.setGravity(Gravity.CENTER);
             page.addView(lock, topLp(14));
         }
@@ -978,7 +1056,7 @@ public class MainActivity extends Activity {
         TextView title = Ui.tv(this, t.title, 15.5f, done ? Theme.text3 : Theme.text, Ui.MEDIUM);
         if (done) title.setPaintFlags(title.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
         col.addView(title);
-        col.addView(Ui.tv(this, t.daily ? "每天" : "一次", 11, done ? Theme.accent : Theme.text3, Ui.REGULAR), topLp(3));
+        col.addView(Ui.tv(this, t.daily ? "每日" : "一次", 11, done ? Theme.accent : Theme.text3, Ui.REGULAR), topLp(3));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP, 1f);
         clp.leftMargin = Ui.dp(this, 14);
         r.addView(col, clp);
@@ -993,7 +1071,7 @@ public class MainActivity extends Activity {
         Fx.press(box);
         r.setOnClickListener(v -> {
             if (strict) {
-                toast("严格模式中，暂时不能改");
+                toast("锁定期内不可更改");
                 return;
             }
             final int[] loc = new int[2];
@@ -1016,7 +1094,7 @@ public class MainActivity extends Activity {
 
     private void deleteTask(final AppConfig.Task t, boolean strict) {
         if (strict) {
-            toast("严格模式中，暂时不能改");
+            toast("锁定期内不可更改");
             return;
         }
         Runnable doDelete = () -> {
@@ -1025,9 +1103,9 @@ public class MainActivity extends Activity {
             toast("已删除");
         };
         if (AppConfig.forcedMode(this) && !t.isDoneToday()) {
-            openTypingConfirm("删除未完成的任务",
-                    "「" + t.title + "」今天还没完成。删掉后，解锁前就少一项。",
-                    "我要放弃今天的目标", "删除任务", doDelete);
+            openTypingConfirm("移除未完成的事项",
+                    "「" + t.title + "」今天还没做完。移除后，解锁前就少一项。",
+                    "我要放弃剩余事项", "移除事项", doDelete);
         } else {
             doDelete.run();
         }
@@ -1035,18 +1113,18 @@ public class MainActivity extends Activity {
 
     private void openTaskAddSheet() {
         if (AppConfig.isStrictLocked(this)) {
-            toast("严格模式中，暂时不能添加");
+            toast("锁定期内不可添加");
             return;
         }
         LinearLayout c = column(0, 0, 0, 0);
-        c.addView(Ui.tv(this, "新任务", 22, Theme.text, Ui.HEAVY));
+        c.addView(Ui.tv(this, "新事项", 22, Theme.text, Ui.HEAVY));
 
         final EditText input = sheetInput("今天要做完什么？");
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(24)});
         c.addView(input, topLp(16));
 
         final Switch dailySw = mkSwitch(true, true);
-        c.addView(switchRow("每天重复", null, dailySw), topLp(6));
+        c.addView(switchRow("每日重复", null, dailySw), topLp(6));
 
         final Sheet sheet = new Sheet(this, overlayHost);
         TextView save = accentButton("添加");
@@ -1083,7 +1161,7 @@ public class MainActivity extends Activity {
 
         LinearLayout head = row();
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(title("拦截"), new LinearLayout.LayoutParams(0, WRAP, 1f));
+        head.addView(title("限制"), new LinearLayout.LayoutParams(0, WRAP, 1f));
         FrameLayout addBtn = new FrameLayout(this);
         addBtn.setBackground(Ui.rippleCircle(Theme.accent, Theme.alpha(0xFFFFFFFF, 0.25f), this));
         ImageView ai = new ImageView(this);
@@ -1101,7 +1179,7 @@ public class MainActivity extends Activity {
         if (!strict) {
             List<String[]> quick = quickApps(blocked);
             if (!quick.isEmpty()) {
-                TextView ql = Ui.tv(this, "一键添加", 11.5f, Theme.text3, Ui.MEDIUM);
+                TextView ql = Ui.tv(this, "常用应用", 11.5f, Theme.text3, Ui.MEDIUM);
                 ql.setLetterSpacing(0.1f);
                 LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(MATCH, WRAP);
                 qlp.topMargin = Ui.dp(this, 18);
@@ -1152,7 +1230,7 @@ public class MainActivity extends Activity {
                     Fx.press(tile);
                     tile.setOnClickListener(v -> {
                         AppConfig.lockApp(this, pkg);
-                        toast("已加入：" + label);
+                        toast("已限制：" + label);
                         showTab(TAB_APPS);
                     });
                     strip.addView(item);
@@ -1175,9 +1253,9 @@ public class MainActivity extends Activity {
             ic.addView(iv, new FrameLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30), Gravity.CENTER));
             empty.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 68), Ui.dp(this, 68)));
 
-            empty.addView(Ui.tv(this, "还没有拦截", 16, Theme.text, Ui.MEDIUM), topLp(16));
-            empty.addView(Ui.tv(this, "选几个最容易刷过头的 App", 12.5f, Theme.text3, Ui.REGULAR), topLp(6));
-            TextView add = accentButton("选择 App");
+            empty.addView(Ui.tv(this, "还没有受限应用", 16, Theme.text, Ui.MEDIUM), topLp(16));
+            empty.addView(Ui.tv(this, "挑几个最容易刷过头的应用", 12.5f, Theme.text3, Ui.REGULAR), topLp(6));
+            TextView add = accentButton("选择应用");
             add.setOnClickListener(v -> openPicker());
             LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(this, 168), Ui.dp(this, 48));
             alp.topMargin = Ui.dp(this, 20);
@@ -1209,7 +1287,7 @@ public class MainActivity extends Activity {
         }
 
         if (strict) {
-            TextView lock = Ui.tv(this, "严格模式中：暂时不能改", 11.5f, Theme.warn, Ui.REGULAR);
+            TextView lock = Ui.tv(this, "锁定期内暂不能更改", 11.5f, Theme.warn, Ui.REGULAR);
             lock.setGravity(Gravity.CENTER);
             page.addView(lock, topLp(16));
         }
@@ -1245,7 +1323,7 @@ public class MainActivity extends Activity {
         Fx.press(tile);
         tile.setOnClickListener(v -> {
             if (strict) {
-                toast("严格模式中，暂时不能改");
+                toast("锁定期内不可更改");
                 return;
             }
             openAppRuleSheet(pkg);
@@ -1272,7 +1350,7 @@ public class MainActivity extends Activity {
 
     private void openPicker() {
         if (AppConfig.isStrictLocked(this)) {
-            toast("严格模式中，暂时不能改");
+            toast("锁定期内不可更改");
             return;
         }
         startActivity(new Intent(this, AppPickerActivity.class));
@@ -1282,7 +1360,7 @@ public class MainActivity extends Activity {
     private View buildSettings() {
         ScrollView sv = scroll();
         LinearLayout page = column(20, 12, 20, 26);
-        page.addView(title("设置"));
+        page.addView(title("偏好"));
 
         final boolean strict = AppConfig.isStrictLocked(this);
 
@@ -1314,89 +1392,37 @@ public class MainActivity extends Activity {
                 AppConfig.setAccentIndex(this, idx);
                 recreate();
             });
-            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40));
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 40));
             dots.addView(f, flp);
         }
         look.addView(dots);
         addCard(page, look, 0);
 
-        // 时长
-        page.addView(sectionLabel("时长"));
-        LinearLayout rules = listCard();
-        rules.addView(stepperRow("每日额度", "0 = 完全封锁", AppConfig.dailyMin(this), 0, 180, 5, !strict,
-                v -> v <= 0 ? "封锁" : v + " 分钟", v -> AppConfig.setDailyMin(this, v)));
-        rules.addView(Ui.divider(this));
-        rules.addView(stepperRow("单次上限", null, AppConfig.sessionMin(this), 2, 30, 1, !strict,
-                v -> v + " 分钟", v -> AppConfig.setSessionMin(this, v)));
-        rules.addView(Ui.divider(this));
-        rules.addView(stepperRow("休息时长", null, AppConfig.restMin(this), 1, 30, 1, !strict,
-                v -> v + " 分钟", v -> AppConfig.setRestMin(this, v)));
-        rules.addView(Ui.divider(this));
-        rules.addView(stepperRow("冷静等待", null, AppConfig.cooldownSec(this), 10, 180, 10, !strict,
-                v -> v + " 秒", v -> AppConfig.setCooldownSec(this, v)));
-        addCard(page, rules, 0);
-
         // 节奏
         page.addView(sectionLabel("节奏"));
-        LinearLayout modeCard = listCard();
+        LinearLayout rules = listCard();
+        rules.addView(stepperRow("每日时长", "0 = 今日封锁", AppConfig.dailyMin(this), 0, 180, 5, !strict,
+                v -> v <= 0 ? "封锁" : v + " 分钟", v -> AppConfig.setDailyMin(this, v)));
+        rules.addView(Ui.divider(this));
+        rules.addView(stepperRow("单次时长", null, AppConfig.sessionMin(this), 2, 30, 1, !strict,
+                v -> v + " 分钟", v -> AppConfig.setSessionMin(this, v)));
+        rules.addView(Ui.divider(this));
+        rules.addView(stepperRow("歇息时长", null, AppConfig.restMin(this), 1, 30, 1, !strict,
+                v -> v + " 分钟", v -> AppConfig.setRestMin(this, v)));
+        rules.addView(Ui.divider(this));
+        rules.addView(stepperRow("静候", null, AppConfig.cooldownSec(this), 10, 180, 10, !strict,
+                v -> v + " 秒", v -> AppConfig.setCooldownSec(this, v)));
+        rules.addView(Ui.divider(this));
         Switch restSw = mkSwitch(AppConfig.restEnabled(this), !strict);
         restSw.setOnCheckedChangeListener((b, checked) -> {
             AppConfig.setRestEnabled(this, checked);
             b.post(this::rebuild);
         });
-        modeCard.addView(switchRow("到点强制休息", "歇一会儿，再重新闯关", restSw));
-        modeCard.addView(Ui.divider(this));
-        Switch everySw = mkSwitch(AppConfig.gateEveryTime(this), !strict);
-        everySw.setOnCheckedChangeListener((b, checked) -> AppConfig.setGateEveryTime(this, checked));
-        modeCard.addView(switchRow("每次都闯关", "关掉则每天只闯一次", everySw));
-        addCard(page, modeCard, 0);
+        rules.addView(switchRow("到时歇息", "看够了，先歇一会儿", restSw));
+        addCard(page, rules, 0);
 
-        // 闯关
-        page.addView(sectionLabel("闯关内容"));
-        LinearLayout tasksCard = listCard();
-
-        LinearLayout copyBlock = column(0, 0, 0, 0);
-        Switch copySw = mkSwitch(AppConfig.taskCopy(this), !strict);
-        copySw.setOnCheckedChangeListener((b, checked) -> {
-            AppConfig.setTaskCopy(this, checked);
-            b.post(this::rebuild);
-        });
-        copyBlock.addView(switchRow("抄一句话", null, copySw));
-        LinearLayout quoteRow = row();
-        quoteRow.setGravity(Gravity.CENTER_VERTICAL);
-        quoteRow.setPadding(0, 0, 0, Ui.dp(this, 12));
-        TextView quoteShow = Ui.tv(this, "「" + AppConfig.copyText(this) + "」", 11.5f, Theme.text3, Ui.REGULAR);
-        quoteShow.setSingleLine(true);
-        quoteShow.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        quoteRow.addView(quoteShow, new LinearLayout.LayoutParams(0, WRAP, 1f));
-        if (!strict) {
-            TextView edit = Ui.tv(this, "改", 12, Theme.accent, Ui.MEDIUM);
-            edit.setPadding(Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2));
-            edit.setOnClickListener(v -> openCopySheet());
-            quoteRow.addView(edit);
-        }
-        copyBlock.addView(quoteRow);
-        tasksCard.addView(copyBlock);
-        tasksCard.addView(Ui.divider(this));
-
-        tasksCard.addView(taskBlock("算术题", AppConfig.taskMath(this), AppConfig.mathCount(this),
-                1, 5, 1, " 道", "题目数量", strict,
-                v -> AppConfig.setTaskMath(this, v != 0), v -> AppConfig.setMathCount(this, v)));
-        tasksCard.addView(Ui.divider(this));
-        tasksCard.addView(taskBlock("长按坚持", AppConfig.taskHold(this), AppConfig.holdSec(this),
-                3, 20, 1, " 秒", "坚持时长", strict,
-                v -> AppConfig.setTaskHold(this, v != 0), v -> AppConfig.setHoldSec(this, v)));
-        tasksCard.addView(Ui.divider(this));
-        LinearLayout coRow = row();
-        coRow.setGravity(Gravity.CENTER_VERTICAL);
-        coRow.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 14));
-        coRow.addView(Ui.tv(this, "冷静等待", 14.5f, Theme.text, Ui.MEDIUM), new LinearLayout.LayoutParams(0, WRAP, 1f));
-        coRow.addView(Ui.pillText(this, AppConfig.cooldownSec(this) + " 秒", Theme.accent, Theme.accentSoft));
-        tasksCard.addView(coRow);
-        addCard(page, tasksCard, 0);
-
-        // 真锁
-        page.addView(sectionLabel("真锁"));
+        // 系统锁
+        page.addView(sectionLabel("系统锁"));
         final boolean ownerNow = Policy.isOwner(this);
         LinearLayout strongCard = card();
         if (ownerNow) {
@@ -1410,24 +1436,24 @@ public class MainActivity extends Activity {
             ic.addView(iv, new FrameLayout.LayoutParams(Ui.dp(this, 19), Ui.dp(this, 19), Gravity.CENTER));
             r.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42)));
             LinearLayout col = column(0, 0, 0, 0);
-            col.addView(Ui.tv(this, "真锁已开启", 15.5f, Theme.text, Ui.MEDIUM));
+            col.addView(Ui.tv(this, "系统锁已开启", 15.5f, Theme.text, Ui.MEDIUM));
             col.addView(Ui.tv(this, "重启、关机、杀后台都锁得住", 11.5f, Theme.text3, Ui.REGULAR), topLp(3));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP, 1f);
             clp.leftMargin = Ui.dp(this, 12);
             r.addView(col, clp);
             strongCard.addView(r);
-            strongCard.addView(Ui.tv(this, "禁卸载 · 禁装新 App · 禁恢复出厂 · 禁强停", 11.5f, Theme.text3, Ui.MEDIUM), topLp(12));
-            TextView off = Ui.tv(this, "解除设备所有者", 12.5f, Theme.danger, Ui.MEDIUM);
+            strongCard.addView(Ui.tv(this, "禁卸载 · 禁装新应用 · 禁恢复出厂 · 禁强停", 11.5f, Theme.text3, Ui.MEDIUM), topLp(12));
+            TextView off = Ui.tv(this, "解除系统锁", 12.5f, Theme.danger, Ui.MEDIUM);
             off.setGravity(Gravity.CENTER);
             off.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 4));
             off.setOnClickListener(v -> {
                 if (AppConfig.isStrictLocked(this)) {
-                    toast("严格模式中，暂时不能解除");
+                    toast("锁定期内不可解除");
                     return;
                 }
-                openTypingConfirm("解除设备所有者",
-                        "解除后所有 App 重新显示，防绕过限制全部撤掉。",
-                        "我要解除设备所有者", "解除并放行", () -> {
+                openTypingConfirm("解除系统锁",
+                        "解除后所有应用重新显示，防绕过限制全部撤掉。",
+                        "我要解除系统锁", "解除并放行", () -> {
                             Policy.clearOwner(this);
                             try {
                                 StrongLock.releaseAll(this);
@@ -1449,13 +1475,13 @@ public class MainActivity extends Activity {
             ic.addView(iv, new FrameLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18), Gravity.CENTER));
             r.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42)));
             LinearLayout col = column(0, 0, 0, 0);
-            col.addView(Ui.tv(this, "还没上真锁", 15.5f, Theme.text, Ui.MEDIUM));
+            col.addView(Ui.tv(this, "系统锁未开启", 15.5f, Theme.text, Ui.MEDIUM));
             col.addView(Ui.tv(this, "现在关掉无障碍就绕过去了", 11.5f, Theme.text3, Ui.REGULAR), topLp(3));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP, 1f);
             clp.leftMargin = Ui.dp(this, 12);
             r.addView(col, clp);
             strongCard.addView(r);
-            TextView act = accentButton("激活真锁");
+            TextView act = accentButton("开启系统锁");
             act.setOnClickListener(v -> openActivateSheet());
             LinearLayout.LayoutParams alpp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 48));
             alpp.topMargin = Ui.dp(this, 16);
@@ -1466,38 +1492,8 @@ public class MainActivity extends Activity {
         }
         addCard(page, strongCard, 0);
 
-        // 守护状态
-        page.addView(sectionLabel("守护状态"));
-        LinearLayout stateCard = listCard();
-        final boolean acc = GuardService.isRunning();
-        stateCard.addView(stateRow("无障碍", "识别前台 App", acc ? "已开" : "去开启", acc, acc ? null : this::openAccessibilitySheet));
-        stateCard.addView(Ui.divider(this));
-        final boolean batteryOk = isIgnoringBattery();
-        stateCard.addView(stateRow("后台保活", "忽略电池优化", batteryOk ? "已开" : "去设置", batteryOk, batteryOk ? null : this::requestIgnoreBattery));
-        stateCard.addView(Ui.divider(this));
-        final boolean overlayOk = Settings.canDrawOverlays(this);
-        stateCard.addView(stateRow("悬浮窗", "第二道防线", overlayOk ? "已开" : "去开启", overlayOk, overlayOk ? null : this::requestOverlay));
-        stateCard.addView(Ui.divider(this));
-        final boolean usageOk = Foreground.hasUsageAccess(this);
-        stateCard.addView(stateRow("使用情况", "核对前台 App", usageOk ? "已开" : "去授权", usageOk, usageOk ? null : this::requestUsage));
-        stateCard.addView(Ui.divider(this));
-        stateCard.addView(stateRow("自启动", "防系统清理", "去设置", false, this::openAppDetails));
-        stateCard.addView(Ui.divider(this));
-        if (ownerNow) {
-            stateCard.addView(stateRow("设备所有者", "不可卸载 · 不可强停", "已开", true, null));
-        } else {
-            final boolean admin = isAdminActive();
-            stateCard.addView(stateRow("防卸载保护", "卸载前多一步", admin ? "已开" : "启用", admin, admin ? null : this::confirmAdmin));
-        }
-        if (Build.VERSION.SDK_INT >= 33 && !hasNotifPermission()) {
-            stateCard.addView(Ui.divider(this));
-            stateCard.addView(stateRow("通知", "常驻状态与提醒", "去授权", false,
-                    () -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF)));
-        }
-        addCard(page, stateCard, 0);
-
-        // 严格模式
-        page.addView(sectionLabel("严格模式"));
+        // 锁定期
+        page.addView(sectionLabel("锁定期"));
         LinearLayout strictCard = listCard();
         Switch strictSw = mkSwitch(strict, !strict);
         strictSw.setOnCheckedChangeListener((b, checked) -> {
@@ -1507,15 +1503,38 @@ public class MainActivity extends Activity {
                 openStrictSheet();
             }
         });
-        strictCard.addView(switchRow("锁住守护", strict ? "剩 " + strictRemainText() : "期间不能暂停、不能改规则", strictSw));
-        if (strict) {
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(MATCH, WRAP);
-            slp.topMargin = Ui.dp(this, 4);
-            TextView note = Ui.tv(this, "🔒 严格模式中", 11.5f, Theme.warn, Ui.MEDIUM);
-            note.setGravity(Gravity.CENTER);
-            strictCard.addView(note, slp);
-        }
+        strictCard.addView(switchRow("锁定期", strict ? "剩 " + strictRemainText() : "期间不能暂停、不能改规则", strictSw));
         addCard(page, strictCard, 0);
+
+        // 守护项
+        page.addView(sectionLabel("守护项"));
+        LinearLayout stateCard = listCard();
+        final boolean acc = GuardService.isRunning();
+        stateCard.addView(stateRow("无障碍", "识别前台应用", acc ? "已开" : "去开启", acc, acc ? null : this::openAccessibilitySheet));
+        stateCard.addView(Ui.divider(this));
+        final boolean batteryOk = isIgnoringBattery();
+        stateCard.addView(stateRow("后台常驻", "忽略电池优化", batteryOk ? "已开" : "去设置", batteryOk, batteryOk ? null : this::requestIgnoreBattery));
+        stateCard.addView(Ui.divider(this));
+        final boolean overlayOk = Settings.canDrawOverlays(this);
+        stateCard.addView(stateRow("悬浮窗", "兜底拦截", overlayOk ? "已开" : "去开启", overlayOk, overlayOk ? null : this::requestOverlay));
+        stateCard.addView(Ui.divider(this));
+        final boolean usageOk = Foreground.hasUsageAccess(this);
+        stateCard.addView(stateRow("用量核对", "复核前台应用", usageOk ? "已开" : "去授权", usageOk, usageOk ? null : this::requestUsage));
+        stateCard.addView(Ui.divider(this));
+        stateCard.addView(stateRow("自启动", "防止被清理", "去设置", false, this::openAppDetails));
+        stateCard.addView(Ui.divider(this));
+        if (ownerNow) {
+            stateCard.addView(stateRow("系统锁", "不可卸载 · 不可强停", "已开", true, null));
+        } else {
+            final boolean admin = isAdminActive();
+            stateCard.addView(stateRow("卸载保护", "卸载前多一步", admin ? "已开" : "启用", admin, admin ? null : this::confirmAdmin));
+        }
+        if (Build.VERSION.SDK_INT >= 33 && !hasNotifPermission()) {
+            stateCard.addView(Ui.divider(this));
+            stateCard.addView(stateRow("通知", "常驻状态与提醒", "去授权", false,
+                    () -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF)));
+        }
+        addCard(page, stateCard, 0);
 
         if (AppConfig.guardOn(this)) {
             TextView pause = Ui.tv(this, "暂停守护", 14, strict ? Theme.text3 : Theme.warn, Ui.MEDIUM);
@@ -1524,7 +1543,7 @@ public class MainActivity extends Activity {
             Fx.press(pause);
             pause.setOnClickListener(v -> {
                 if (AppConfig.isStrictLocked(this)) {
-                    toast("严格模式中，暂时不能暂停");
+                    toast("锁定期内不可暂停");
                 } else {
                     openPauseSheet();
                 }
@@ -1534,7 +1553,7 @@ public class MainActivity extends Activity {
             page.addView(pause, plp);
         }
 
-        TextView about = Ui.tv(this, "他律 5.0.0 · 无网络权限", 10.5f, Theme.text3, Ui.REGULAR);
+        TextView about = Ui.tv(this, "他律 5.1.0 · 无网络权限", 10.5f, Theme.text3, Ui.REGULAR);
         about.setGravity(Gravity.CENTER);
         about.setLetterSpacing(0.08f);
         page.addView(about, topLp(18));
@@ -1638,8 +1657,8 @@ public class MainActivity extends Activity {
     }
 
     private void openPauseSheet() {
-        openTypingConfirm("暂停守护", "暂停后不再拦截，通知也会消失。",
-                "我要放弃今天的自控", "确认暂停", () -> {
+        openTypingConfirm("暂停守护", "暂停后不再限制，通知也会消失。",
+                "我要暂停守护", "确认暂停", () -> {
                     AppConfig.setGuardOn(this, false);
                     try {
                         StrongLock.enforceNow(this);
@@ -1649,7 +1668,7 @@ public class MainActivity extends Activity {
                     Resilience.cancelWatch(this);
                     Resilience.cancelRestart(this);
                     Resilience.cancelHeartbeat(this);
-                    toast("已暂停");
+                    toast("守护已停用");
                     showTab(tab);
                 });
     }
@@ -1660,7 +1679,7 @@ public class MainActivity extends Activity {
         final String[] hints = {"先试一天", "一个周末", "一整周", "一个月"};
 
         LinearLayout c = column(0, 0, 0, 0);
-        c.addView(Ui.tv(this, "锁住守护", 22, Theme.text, Ui.HEAVY));
+        c.addView(Ui.tv(this, "锁定期", 22, Theme.text, Ui.HEAVY));
         c.addView(Ui.tv(this, "期间不能暂停、不能改规则。到期自动解除。", 12.5f, Theme.text2, Ui.REGULAR), topLp(8));
 
         final LinearLayout[] rows = new LinearLayout[4];
@@ -1695,12 +1714,12 @@ public class MainActivity extends Activity {
         paintStrictRows(rows, 0);
 
         final Sheet sheet = new Sheet(this, overlayHost);
-        TextView confirm = accentButton("开启");
+        TextView confirm = accentButton("开始锁定期");
         confirm.setOnClickListener(v -> {
             int dd = days[selected[0]];
             AppConfig.enableStrict(this, dd);
             sheet.dismiss();
-            toast("已锁定 " + dd + " 天");
+            toast("已进入锁定期 · " + dd + " 天");
             showTab(tab);
             if (!isAdminActive() && !Policy.isOwner(this)) sheetAdminSuggest();
         });
@@ -1730,8 +1749,8 @@ public class MainActivity extends Activity {
 
     private void sheetAdminSuggest() {
         LinearLayout c = column(0, 0, 0, 0);
-        c.addView(Ui.tv(this, "再加一道防线？", 22, Theme.text, Ui.HEAVY));
-        c.addView(Ui.tv(this, "开启防卸载保护后，卸载前要先关掉设备管理员。", 12.5f, Theme.text2, Ui.REGULAR), topLp(8));
+        c.addView(Ui.tv(this, "再加一道保险？", 22, Theme.text, Ui.HEAVY));
+        c.addView(Ui.tv(this, "开启卸载保护后，卸载他律前要先关掉系统管理权限。", 12.5f, Theme.text2, Ui.REGULAR), topLp(8));
 
         final Sheet sheet = new Sheet(this, overlayHost);
         TextView go = accentButton("去开启");
@@ -1768,7 +1787,7 @@ public class MainActivity extends Activity {
         tlp.leftMargin = Ui.dp(this, 12);
         head.addView(tt, tlp);
         c.addView(head);
-        c.addView(Ui.tv(this, "0 = 跟随全局", 11.5f, Theme.text3, Ui.REGULAR), topLp(8));
+        c.addView(Ui.tv(this, "0 = 沿用全局", 11.5f, Theme.text3, Ui.REGULAR), topLp(8));
 
         LinearLayout board = listCard();
         board.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4));
@@ -1776,7 +1795,7 @@ public class MainActivity extends Activity {
         LinearLayout r1 = row();
         r1.setGravity(Gravity.CENTER_VERTICAL);
         r1.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
-        r1.addView(Ui.tv(this, "每日上限", 14.5f, Theme.text, Ui.MEDIUM), new LinearLayout.LayoutParams(0, WRAP, 1f));
+        r1.addView(Ui.tv(this, "每日时长", 14.5f, Theme.text, Ui.MEDIUM), new LinearLayout.LayoutParams(0, WRAP, 1f));
         Ui.StepBox b1 = Ui.stepper(this);
         Ui.bindStepper(b1, AppConfig.appDaily(this, pkg), 0, 180, 5,
                 v -> v <= 0 ? "全局" : v + " 分钟",
@@ -1788,7 +1807,7 @@ public class MainActivity extends Activity {
         LinearLayout r2 = row();
         r2.setGravity(Gravity.CENTER_VERTICAL);
         r2.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
-        r2.addView(Ui.tv(this, "单次上限", 14.5f, Theme.text, Ui.MEDIUM), new LinearLayout.LayoutParams(0, WRAP, 1f));
+        r2.addView(Ui.tv(this, "单次时长", 14.5f, Theme.text, Ui.MEDIUM), new LinearLayout.LayoutParams(0, WRAP, 1f));
         Ui.StepBox b2 = Ui.stepper(this);
         Ui.bindStepper(b2, AppConfig.appSession(this, pkg), 0, 30, 1,
                 v -> v <= 0 ? "全局" : v + " 分钟",
@@ -1798,16 +1817,16 @@ public class MainActivity extends Activity {
         c.addView(board, topLp(12));
 
         final Sheet sheet = new Sheet(this, overlayHost);
-        TextView remove = Ui.tv(this, "移出拦截", 13, Theme.danger, Ui.MEDIUM);
+        TextView remove = Ui.tv(this, "解除限制", 13, Theme.danger, Ui.MEDIUM);
         remove.setGravity(Gravity.CENTER);
         remove.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 6));
         remove.setOnClickListener(v -> {
             sheet.dismiss();
-            openTypingConfirm("移出拦截：「" + name + "」",
-                    "移出后不再被拦，也不再计时。",
-                    "我要放弃拦截", "移出名单", () -> {
+            openTypingConfirm("解除限制：「" + name + "」",
+                    "解除后不再受限，也不再计时。",
+                    "我要解除限制", "确认解除", () -> {
                         AppConfig.unlockApp(this, pkg);
-                        toast("已移出：" + name);
+                        toast("已解除：" + name);
                         showTab(TAB_APPS);
                     });
         });
@@ -1823,48 +1842,6 @@ public class MainActivity extends Activity {
         c.addView(done, dlp);
 
         sheet.show(c);
-    }
-
-    private void openCopySheet() {
-        LinearLayout c = column(0, 0, 0, 0);
-        c.addView(Ui.tv(this, "抄一句话", 22, Theme.text, Ui.HEAVY));
-        c.addView(Ui.tv(this, "关卡里要用键盘完整打出来", 12.5f, Theme.text2, Ui.REGULAR), topLp(8));
-
-        final EditText input = new EditText(this);
-        input.setBackground(Ui.roundStroke(Theme.card2, Theme.cardStroke, 16, this));
-        input.setTextColor(Theme.text);
-        input.setHintTextColor(Theme.text3);
-        input.setHint("写一句能提醒自己的话");
-        input.setTextSize(15.5f);
-        input.setPadding(Ui.dp(this, 14), Ui.dp(this, 13), Ui.dp(this, 14), Ui.dp(this, 13));
-        input.setIncludeFontPadding(false);
-        input.setText(AppConfig.copyText(this));
-        input.setSelection(input.getText().length());
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
-        c.addView(input, topLp(14));
-
-        final Sheet sheet = new Sheet(this, overlayHost);
-        TextView save = accentButton("保存");
-        save.setOnClickListener(v -> {
-            AppConfig.setCopyText(this, input.getText().toString());
-            sheet.dismiss();
-            showTab(tab);
-            toast("已保存");
-        });
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 52));
-        slp.topMargin = Ui.dp(this, 16);
-        c.addView(save, slp);
-
-        sheet.show(c);
-        input.postDelayed(() -> {
-            try {
-                input.requestFocus();
-                getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
-            } catch (Exception ignored) {
-            }
-        }, 260);
     }
 
     private void openAccessibilitySheet() {
@@ -1960,8 +1937,8 @@ public class MainActivity extends Activity {
 
     private void confirmAdmin() {
         LinearLayout c = column(0, 0, 0, 0);
-        c.addView(Ui.tv(this, "防卸载保护", 22, Theme.text, Ui.HEAVY));
-        c.addView(Ui.tv(this, "卸载他律前必须先关闭设备管理员，多一道犹豫。", 12.5f, Theme.text2, Ui.REGULAR), topLp(8));
+        c.addView(Ui.tv(this, "卸载保护", 22, Theme.text, Ui.HEAVY));
+        c.addView(Ui.tv(this, "卸载他律前必须先关闭系统管理权限，多一道犹豫。", 12.5f, Theme.text2, Ui.REGULAR), topLp(8));
 
         final Sheet sheet = new Sheet(this, overlayHost);
         TextView go = accentButton("启用");
@@ -1987,13 +1964,13 @@ public class MainActivity extends Activity {
             DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
             ComponentName cn = new ComponentName(this, GuardAdmin.class);
             if (dpm != null && dpm.isAdminActive(cn)) {
-                toast("防卸载保护已开启");
+                toast("卸载保护已开启");
                 return;
             }
             Intent i = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
             i.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, cn);
             i.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                    "开启后，卸载他律前需要先关闭设备管理员。");
+                    "开启后，卸载他律前需要先关闭系统管理权限。");
             startActivity(i);
         } catch (Exception e) {
             toast("无法打开设备管理员设置");
@@ -2164,37 +2141,6 @@ public class MainActivity extends Activity {
         }
         r.addView(box.row);
         return r;
-    }
-
-    private LinearLayout taskBlock(String title, boolean enabled, int value, int min, int max, int step,
-                                   String suffix, String valueLabel, boolean strict,
-                                   Ui.IntSetter toggle, Ui.IntSetter setter) {
-        LinearLayout block = column(0, 0, 0, 0);
-        block.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 6));
-
-        Switch sw = mkSwitch(enabled, !strict);
-        sw.setOnCheckedChangeListener((b, checked) -> {
-            toggle.set(checked ? 1 : 0);
-            b.post(this::rebuild);
-        });
-        block.addView(switchRow(title, null, sw));
-
-        if (enabled) {
-            LinearLayout sr = row();
-            sr.setGravity(Gravity.CENTER_VERTICAL);
-            sr.setPadding(0, 0, 0, Ui.dp(this, 8));
-            sr.addView(Ui.tv(this, valueLabel, 12, Theme.text3, Ui.REGULAR),
-                    new LinearLayout.LayoutParams(0, WRAP, 1f));
-            Ui.StepBox box = Ui.stepper(this);
-            Ui.bindStepper(box, value, min, max, step, v -> v + suffix, setter);
-            if (strict) {
-                box.setEnabled(false, false);
-                box.row.setAlpha(0.55f);
-            }
-            sr.addView(box.row);
-            block.addView(sr);
-        }
-        return block;
     }
 
     private LinearLayout stateRow(String title, String sub, String action, boolean ok, Runnable onClick) {

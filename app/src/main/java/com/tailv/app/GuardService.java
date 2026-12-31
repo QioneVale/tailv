@@ -305,28 +305,17 @@ public class GuardService extends AccessibilityService {
             return;
         }
 
-        // 6) 今天还没闯过关（或者设置成每次都要闯）→ 出关卡
-        boolean needGate = AppConfig.gateEveryTime(this) || !AppConfig.gatePassedToday(this, pkg);
-        if (needGate) {
-            sessionPkg = null;
-            sessionEnd = 0;
-            flushUsage();
-            showGate(pkg);
-            return;
-        }
-
-        // 7) 已经过了今天这一关，而且额度还没用完 → 直接放行，不弹任何东西
-        //    （不弹面板、不切桌面，正在看的视频不会被打断）
-        sessionPkg = pkg;
-        sessionEnd = restOn ? now + AppConfig.grantableMs(this, pkg) : now + AppConfig.msUntilMidnight();
+        // 6) 每次打开都要先静候片刻
+        sessionPkg = null;
+        sessionEnd = 0;
+        flushUsage();
+        showGate(pkg);
     }
 
     private void beginRest(String pkg, long now) {
         flushUsage();
         sessionPkg = null;
         sessionEnd = 0;
-        // 休息完想再回来，需要重新过一关
-        AppConfig.clearGatePassed(this, pkg);
         long restMs = AppConfig.restMin(this) * 60000L;
         restUntil = now + restMs;
         showRest(pkg, restMs);
@@ -400,7 +389,6 @@ public class GuardService extends AccessibilityService {
         accPkg = null;
         accMs = 0;
         lastTick = now;
-        AppConfig.markGatePassed(this, pkg);
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null && panel != null) imm.hideSoftInputFromWindow(panel.getWindowToken(), 0);
 
