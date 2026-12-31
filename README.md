@@ -45,7 +45,7 @@ AIGC:
 
 **最新版 APK**：<https://github.com/QioneVale/tailv/releases/latest>
 
-- 文件名 `tailv-4.0.0.apk`，最低 Android 8.0（API 26），目标 API 34。
+- 文件名 `tailv-5.0.0.apk`，最低 Android 8.0（API 26），目标 API 34。
 - 安装时系统会提示「未知来源应用」，允许即可。
 - 每次发版都会用仓库里那把公开的自签名密钥签名（见下方[签名](#签名)），升级不需要卸载重装；换签名才需要。
 
@@ -55,13 +55,13 @@ AIGC:
 | --- | --- | --- | --- |
 | ![](docs/preview-home-dark.png) | ![](docs/preview-home-light.png) | ![](docs/preview-tasks.png) | ![](docs/preview-apps.png) |
 
-左：正常闯关页；右：强制模式下任务还没完成的拦截页。
+设置页：
 
-![](docs/preview-gate.png)
+![](docs/preview-settings.png)
 
-> 上面几张图是按照代码里的配色、字号、圆角、间距生成的**设计预览**，不是真机截图；真机观感可能会有细微差别（不同 ROM 的系统字体、状态栏高度等）。
+> 5.0 换了整套界面：近黑底色 + 缓慢呼吸的强调色光晕，首页是一枚会呼吸的进度环，只留一个大数字（今天还能刷几分钟）；底部是只有图标、选中块会滑动过去的悬浮胶囊；卡片里几乎不放解释文字。上面的图是按照代码里的配色、字号、圆角、间距生成的**设计预览**，不是真机截图；真机观感可能会有细微差别（不同 ROM 的系统字体、状态栏高度等）。
 
-底部一共四页：**今日 / 任务 / 拦截 / 设置**。
+底部一共四页：**今日 / 任务 / 拦截 / 设置**（只有图标）。
 
 ---
 
@@ -197,7 +197,7 @@ adb shell dpm set-device-owner com.tailv.app/com.tailv.app.GuardAdmin
 # 没装 SDK 也行，脚本会自动下载命令行工具和最小 SDK 到 .toolchain/
 export JAVA_HOME=/path/to/jdk17
 export ANDROID_HOME=/path/to/android-sdk
-./build.sh          # 产物：dist/tailv-4.0.0.apk
+./build.sh          # 产物：dist/tailv-5.0.0.apk
 ```
 
 `app/libs/` 里放了 Shizuku SDK 的四个 jar（api / aidl / shared / provider，MIT 协议，来自 Maven Central，13.1.5），只用于「一次性激活」这一步。
@@ -231,6 +231,10 @@ app/src/main/
     ├── LockOverlay.java         全屏守卫面板：单页闯关 + 强制任务拦截 + 休息 + 额度 + 失灵兜底
     ├── HoldView.java            长按坚持的自定义 View
     ├── RingView.java / BarView.java   圆环与柱状图（Canvas 自绘）
+    ├── PulseRingView.java       首页会呼吸的进度环（Canvas + 渐变光晕）
+    ├── AuraView.java            整页底的缓慢呼吸光晕
+    ├── BurstView.java           勾选任务时的粒子爆发
+    ├── Fx.java                  按压回弹 / 入场渐显动效
     ├── KeeperService.java       前台服务 + 常驻通知 + 强模式状态同步 +（弱模式）悬浮窗兜底
     ├── Resilience.java          保活兜底：划掉后台自启 / 心跳 / 15 分钟巡检 / 无障碍开关检测
     ├── BootReceiver.java        开机后恢复守护并校验隐藏状态

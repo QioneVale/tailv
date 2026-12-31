@@ -94,9 +94,28 @@ public final class Ui {
         return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, null);
     }
 
+    public static Drawable rippleRoundStroke(int fill, int strokeColor, float radiusDp, int rippleColor, Context c) {
+        GradientDrawable content = roundStroke(fill, strokeColor, radiusDp, c);
+        return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, null);
+    }
+
     public static Drawable rippleCircle(int fill, int rippleColor, Context c) {
         GradientDrawable content = circle(fill, c);
         return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, null);
+    }
+
+    public static Drawable rippleCircleStroke(int fill, int strokeColor, int rippleColor, Context c) {
+        GradientDrawable content = circleStroke(fill, strokeColor, c);
+        return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, null);
+    }
+
+    /** 一颗小圆点（状态指示用）。 */
+    public static View dot(Context c, int color, float sizeDp) {
+        View v = new View(c);
+        int s = Math.max(2, dp(c, sizeDp));
+        v.setBackground(circle(color, c));
+        v.setLayoutParams(new LinearLayout.LayoutParams(s, s));
+        return v;
     }
 
     /** 只有水波纹、没有底色的点击态。 */
@@ -124,7 +143,7 @@ public final class Ui {
         TextView v = tv(c, glyph, 21, Theme.text, MEDIUM);
         v.setGravity(Gravity.CENTER);
         v.setBackground(rippleCircle(Theme.card2, Theme.alpha(Theme.accent, 0.22f), c));
-        v.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36)));
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 34), dp(c, 34)));
         return v;
     }
 

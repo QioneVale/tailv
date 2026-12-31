@@ -35,19 +35,19 @@ public final class Sheet {
         wrap.setLayoutParams(new FrameLayout.LayoutParams(MATCH, MATCH));
 
         scrim = new View(act);
-        scrim.setBackgroundColor(0xAA000000);
+        scrim.setBackgroundColor(0xCC000000);
         scrim.setOnClickListener(v -> dismiss());
         wrap.addView(scrim, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         panel = new LinearLayout(act);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(Ui.topRound(Theme.card, 26, act));
+        panel.setBackground(Ui.topRound(Theme.card, 30, act));
         panel.setPadding(Ui.dp(act, 20), Ui.dp(act, 10), Ui.dp(act, 20), Ui.dp(act, 22));
         panel.setClickable(true);
 
         View handle = new View(act);
         handle.setBackground(Ui.pill(Theme.stroke, act));
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(act, 38), Ui.dp(act, 4));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(act, 36), Ui.dp(act, 4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
         hlp.bottomMargin = Ui.dp(act, 14);
         panel.addView(handle, hlp);
@@ -63,9 +63,10 @@ public final class Sheet {
         host.addView(wrap, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         wrap.setAlpha(0f);
-        wrap.animate().alpha(1f).setDuration(160).start();
-        panel.setTranslationY(Ui.dp(act, 48));
-        panel.animate().translationY(0f).setDuration(220).start();
+        wrap.animate().alpha(1f).setDuration(180).start();
+        panel.setTranslationY(Ui.dp(act, 64));
+        panel.animate().translationY(0f).setDuration(300)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
         return this;
     }
 

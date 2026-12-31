@@ -13,8 +13,8 @@ import android.view.Window;
 public final class Theme {
 
     public static final String[] ACCENTS = {"薄荷", "紫罗兰", "琥珀", "珊瑚", "天空", "青柠"};
-    private static final int[] DARK_ACCENT = {0xFF5EEAD4, 0xFFA78BFA, 0xFFFBBF24, 0xFFFB7185, 0xFF60A5FA, 0xFFA3E635};
-    private static final int[] LIGHT_ACCENT = {0xFF0D9488, 0xFF7C3AED, 0xFFD97706, 0xFFE11D48, 0xFF2563EB, 0xFF65A30D};
+    private static final int[] DARK_ACCENT = {0xFF3EF2C5, 0xFFA78BFA, 0xFFFFC15E, 0xFFFF6B8A, 0xFF55B4FF, 0xFFC8F65A};
+    private static final int[] LIGHT_ACCENT = {0xFF0AA98A, 0xFF7C3AED, 0xFFD97706, 0xFFE11D48, 0xFF2563EB, 0xFF65A30D};
 
     public static boolean dark = true;
     public static int bg, card, card2, stroke, cardStroke, text, text2, text3;
@@ -39,35 +39,35 @@ public final class Theme {
         accentRaw = dark ? DARK_ACCENT[idx] : LIGHT_ACCENT[idx];
 
         if (dark) {
-            bg = 0xFF090D14;
-            card = 0xFF121925;
-            card2 = 0xFF1A2434;
-            stroke = 0xFF243048;
-            text = 0xFFF2F6FC;
-            text2 = 0xFF9BABC2;
-            text3 = 0xFF63738B;
-            danger = 0xFFFB7185;
-            warn = 0xFFFBB249;
-            navBg = 0xFF0D131D;
+            bg = 0xFF05070B;
+            card = 0xFF0D1117;
+            card2 = 0xFF161C25;
+            stroke = 0xFF222B3A;
+            text = 0xFFF4F7FB;
+            text2 = 0xFF8E9BB0;
+            text3 = 0xFF5A6577;
+            danger = 0xFFFF5C7A;
+            warn = 0xFFFFC15E;
+            navBg = 0xFF0C1118;
         } else {
-            bg = 0xFFF3F5FA;
+            bg = 0xFFF5F6F9;
             card = 0xFFFFFFFF;
-            card2 = 0xFFEDF1F8;
-            stroke = 0xFFE0E7F1;
-            text = 0xFF0D1625;
-            text2 = 0xFF5B6B82;
-            text3 = 0xFF93A1B4;
+            card2 = 0xFFEEF1F6;
+            stroke = 0xFFDDE3EC;
+            text = 0xFF0B111E;
+            text2 = 0xFF5E6B7E;
+            text3 = 0xFF96A1B2;
             danger = 0xFFE11D48;
             warn = 0xFFD97706;
             navBg = 0xFFFFFFFF;
         }
-        cardStroke = mix(stroke, card, dark ? 0.42f : 0.35f);
+        cardStroke = mix(stroke, card, dark ? 0.45f : 0.35f);
         accent = accentRaw;
-        onAccent = dark ? 0xFF06130F : 0xFFFFFFFF;
-        accentSoft = mix(accent, bg, dark ? 0.15f : 0.12f);
-        accentEdge = mix(accent, bg, dark ? 0.45f : 0.62f);
-        dangerSoft = mix(danger, bg, dark ? 0.16f : 0.12f);
-        warnSoft = mix(warn, bg, dark ? 0.16f : 0.12f);
+        onAccent = dark ? 0xFF05130F : 0xFFFFFFFF;
+        accentSoft = mix(accent, bg, dark ? 0.14f : 0.11f);
+        accentEdge = mix(accent, bg, dark ? 0.48f : 0.62f);
+        dangerSoft = mix(danger, bg, dark ? 0.14f : 0.10f);
+        warnSoft = mix(warn, bg, dark ? 0.14f : 0.10f);
     }
 
     /** 把 fg 按 (1-a) 与 bg 按 a 混色。 */
