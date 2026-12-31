@@ -5,21 +5,29 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
-import android.provider.Settings;
-import android.net.Uri;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.graphics.PixelFormat;
 import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.WindowManager;
 
 /**
  * 常驻前台服务：保持守护进程活着，显示今日剩余额度，并在无障碍服务被关掉时立刻告警。
+ *
+ * 从 3.0 起它还是「双保险」的第二道防线：如果无障碍被系统关掉、但用户授予了
+ * 悬浮窗 + 使用情况访问权限，它会定时看一眼前台是不是被拦截的 App，
+ * 是的话就用系统悬浮窗把画面挡住（虽然不能替用户操作，但视频已经看不了了）。
  */
-public class KeeperService extends Service {
+public class KeeperService extends Service implements LockOverlay.Listener {
 
     public static final String CHANNEL_STATUS = "guard_status_v2";
     public static final String CHANNEL_ALERT = "guard_alert_v2";
@@ -30,11 +38,28 @@ public class KeeperService extends Service {
     private boolean wasWarning = false;
     private String lastText = "";
 
+    // 兜底悬浮窗
+    private WindowManager wm;
+    private LockOverlay fallback;
+    private String fallbackPkg = "";
+    private long guardDownSince = 0L;
+
     private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
             update();
             if (handler != null) handler.postDelayed(this, 2000L);
+        }
+    };
+
+    private final Runnable fallbackTick = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                checkFallback();
+            } catch (Exception ignored) {
+            }
+            if (handler != null) handler.postDelayed(this, 1000L);
         }
     };
 
@@ -56,6 +81,7 @@ public class KeeperService extends Service {
         super.onCreate();
         Theme.load(this);
         handler = new Handler(Looper.getMainLooper());
+        wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         createChannels();
         Notification n = buildStatus("正在启动守护…", CHANNEL_STATUS);
         try {
@@ -67,6 +93,7 @@ public class KeeperService extends Service {
         } catch (Exception ignored) {
         }
         handler.post(ticker);
+        handler.postDelayed(fallbackTick, 700L);
     }
 
     @Override
@@ -74,7 +101,9 @@ public class KeeperService extends Service {
         lastText = "";
         if (handler != null) {
             handler.removeCallbacks(ticker);
+            handler.removeCallbacks(fallbackTick);
             handler.post(ticker);
+            handler.postDelayed(fallbackTick, 400L);
         }
         return START_STICKY;
     }
@@ -93,8 +122,12 @@ public class KeeperService extends Service {
 
     @Override
     public void onDestroy() {
-        if (handler != null) handler.removeCallbacks(ticker);
+        if (handler != null) {
+            handler.removeCallbacks(ticker);
+            handler.removeCallbacks(fallbackTick);
+        }
         handler = null;
+        hideFallback();
         try {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (nm != null) nm.cancel(ALERT_ID);
@@ -121,6 +154,147 @@ public class KeeperService extends Service {
         nm.createNotificationChannel(alert);
     }
 
+    // ------------------------------------------------------------ 第二道防线：悬浮窗兜底
+
+    private boolean canFallback() {
+        try {
+            return Settings.canDrawOverlays(this) && Foreground.hasUsageAccess(this);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void checkFallback() {
+        boolean on = AppConfig.guardOn(this);
+        boolean guardRunning = GuardService.isRunning();
+        if (guardRunning) guardDownSince = 0L;
+
+        if (!on || guardRunning || !canFallback()) {
+            hideFallback();
+            return;
+        }
+
+        long now = SystemClock.elapsedRealtime();
+        if (guardDownSince == 0L) {
+            guardDownSince = now;
+            return;
+        }
+        // 无障碍刚断开时先等一小会儿，避免启动瞬间闪一下
+        if (now - guardDownSince < 1200L) return;
+
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm != null && !pm.isInteractive()) {
+            hideFallback();
+            return;
+        }
+
+        String fg = Foreground.currentPackage(this);
+        if (fg == null || fg.isEmpty() || fg.equals(getPackageName())
+                || !AppConfig.blocked(this).contains(fg)) {
+            hideFallback();
+            return;
+        }
+        if (fallback != null && fg.equals(fallbackPkg)) return;
+        showFallback(fg);
+    }
+
+    private void showFallback(String pkg) {
+        hideFallback();
+        if (wm == null) wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+        if (wm == null) return;
+        try {
+            LockOverlay p = new LockOverlay(this, this);
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                            | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                    PixelFormat.TRANSLUCENT);
+            lp.gravity = Gravity.CENTER;
+            if (Build.VERSION.SDK_INT >= 28) {
+                lp.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            }
+            p.showFallback(AppConfig.appName(this, pkg));
+            wm.addView(p, lp);
+            fallback = p;
+            fallbackPkg = pkg;
+        } catch (Exception e) {
+            fallback = null;
+            fallbackPkg = "";
+        }
+    }
+
+    private void hideFallback() {
+        if (fallback != null) {
+            try {
+                fallback.stop();
+            } catch (Exception ignored) {
+            }
+            try {
+                if (wm != null) wm.removeView(fallback);
+            } catch (Exception ignored) {
+            }
+            fallback = null;
+        }
+        fallbackPkg = "";
+    }
+
+    // ------------------------------------------------------------ 兜底面板回调
+
+    @Override
+    public void onGrant(long ms) {
+    }
+
+    @Override
+    public void onDecline() {
+        hideFallback();
+    }
+
+    @Override
+    public void onFinish() {
+        hideFallback();
+    }
+
+    @Override
+    public void onOpenApp() {
+        openMain(MainActivity.TAB_HOME);
+    }
+
+    @Override
+    public void onHome() {
+        hideFallback();
+    }
+
+    @Override
+    public void onOpenTasks() {
+        openMain(MainActivity.TAB_TASKS);
+    }
+
+    @Override
+    public void onOpenAccessibility() {
+        try {
+            Intent i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void openMain(int tab) {
+        try {
+            Intent i = new Intent(this, MainActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            i.putExtra(MainActivity.EXTRA_TAB, tab);
+            startActivity(i);
+        } catch (Exception ignored) {
+        }
+    }
+
+    // ------------------------------------------------------------ 常驻通知
+
     private void update() {
         boolean guardOn = AppConfig.guardOn(this);
         boolean acc = GuardService.isRunning();
@@ -134,17 +308,25 @@ public class KeeperService extends Service {
         } else if (!acc) {
             if (setupDone) {
                 warning = true;
+                boolean fb = canFallback();
                 text = strict
-                        ? "⚠ 无障碍守护被关闭，严格模式锁定中 · 点此重新开启"
-                        : "⚠ 无障碍服务未开启，拦截没有生效 · 点此开启";
+                        ? "⚠ 无障碍守护被关闭，严格模式锁定中" + (fb ? " · 双保险拦截中" : "") + " · 点此重新开启"
+                        : "⚠ 无障碍服务未开启" + (fb ? "，双保险拦截中" : "，拦截没有生效") + " · 点此开启";
             } else {
                 text = "等待开启无障碍服务 · 点此完成设置";
             }
         } else {
             long remain = AppConfig.globalRemainMs(this);
-            text = remain <= 0
-                    ? "守护中 · 今日额度已用完"
-                    : "守护中 · 今日还剩 " + Ui.fmtShort(remain);
+            if (AppConfig.hardBlocked(this)) {
+                text = "守护中 · 今日完全封锁";
+            } else {
+                text = remain <= 0
+                        ? "守护中 · 今日额度已用完"
+                        : "守护中 · 今日还剩 " + Ui.fmtShort(remain);
+            }
+            if (AppConfig.forcedGateActive(this)) {
+                text += " · 任务未完成 " + AppConfig.pendingTasksToday(this).size() + " 项";
+            }
             if (strict) text += " · 严格模式";
         }
 

@@ -1,6 +1,7 @@
 package com.tailv.app;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -15,6 +16,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.BaseAdapter;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -217,6 +219,62 @@ public class AppPickerActivity extends Activity {
         countPill.setText("已拦截 " + AppConfig.blocked(this).size() + " 个");
     }
 
+    /** 把 App 放出拦截名单需要手打短语，避免顺手就解掉。 */
+    private void confirmUnlock(final Item it, final Runnable after) {
+        final String phrase = "我要放弃拦截";
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 6), Ui.dp(this, 20), 0);
+        TextView desc = Ui.tv(this, "移出后，打开「" + it.label + "」不会再被拦，也不会再计时。\n确定要移出，请输入：" + phrase,
+                13.5f, Theme.text2, Ui.REGULAR);
+        desc.setLineSpacing(Ui.dp(this, 4), 1f);
+        box.addView(desc);
+
+        final EditText input = new EditText(this);
+        input.setBackground(Ui.roundStroke(Theme.card2, Theme.cardStroke, 12, this));
+        input.setTextColor(Theme.text);
+        input.setHintTextColor(Theme.text3);
+        input.setHint("在这里输入上面那句话");
+        input.setTextSize(15);
+        input.setPadding(Ui.dp(this, 12), Ui.dp(this, 11), Ui.dp(this, 12), Ui.dp(this, 11));
+        input.setIncludeFontPadding(false);
+        input.setSingleLine(true);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        ilp.topMargin = Ui.dp(this, 12);
+        box.addView(input, ilp);
+
+        final AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("移出拦截")
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("移出", (d, w) -> {
+                    AppConfig.unlockApp(this, it.pkg);
+                    Toast.makeText(this, "已移出拦截：" + it.label, Toast.LENGTH_SHORT).show();
+                    after.run();
+                })
+                .create();
+        dlg.setOnShowListener(d -> {
+            final Button ok = dlg.getButton(AlertDialog.BUTTON_POSITIVE);
+            ok.setEnabled(false);
+            input.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after2) {
+                }
+
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {
+                }
+
+                @Override
+                public void afterTextChanged(Editable s) {
+                    String typed = s == null ? "" : s.toString().replaceAll("\\s+", "");
+                    ok.setEnabled(typed.equals(phrase));
+                }
+            });
+        });
+        dlg.show();
+    }
+
     private class AppAdapter extends BaseAdapter {
         @Override
         public int getCount() {
@@ -294,14 +352,20 @@ public class AppPickerActivity extends Activity {
             row.setOnClickListener(v -> {
                 boolean isLocked = AppConfig.blocked(AppPickerActivity.this).contains(it.pkg);
                 if (isLocked) {
-                    AppConfig.unlockApp(AppPickerActivity.this, it.pkg);
-                    Toast.makeText(AppPickerActivity.this, "已移出拦截：" + it.label, Toast.LENGTH_SHORT).show();
+                    if (AppConfig.isStrictLocked(AppPickerActivity.this)) {
+                        Toast.makeText(AppPickerActivity.this, "严格模式锁定中，暂时不能移出拦截", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    confirmUnlock(it, () -> {
+                        updateCount();
+                        notifyDataSetChanged();
+                    });
                 } else {
                     AppConfig.lockApp(AppPickerActivity.this, it.pkg);
                     Toast.makeText(AppPickerActivity.this, "已加入拦截：" + it.label, Toast.LENGTH_SHORT).show();
+                    updateCount();
+                    notifyDataSetChanged();
                 }
-                updateCount();
-                notifyDataSetChanged();
             });
             return row;
         }

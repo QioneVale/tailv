@@ -24,6 +24,7 @@ public final class Resilience {
 
     public static final int JOB_WATCH = 3101;
     private static final int REQ_RESTART = 3102;
+    private static final int REQ_HEARTBEAT = 3103;
 
     private Resilience() {
     }
@@ -48,6 +49,33 @@ public final class Resilience {
             AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
             if (am == null) return;
             PendingIntent pi = PendingIntent.getBroadcast(c, REQ_RESTART,
+                    new Intent(c, RestartReceiver.class),
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            am.cancel(pi);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 每 10 分钟一次心跳：就算被系统清掉，也能把常驻服务重新叫醒。 */
+    public static void scheduleHeartbeat(Context c) {
+        if (c == null || !AppConfig.guardOn(c) || !AppConfig.setupDone(c)) return;
+        try {
+            AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            PendingIntent pi = PendingIntent.getBroadcast(c, REQ_HEARTBEAT,
+                    new Intent(c, RestartReceiver.class),
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    SystemClock.elapsedRealtime() + 60000L, 10L * 60L * 1000L, pi);
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void cancelHeartbeat(Context c) {
+        try {
+            AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            PendingIntent pi = PendingIntent.getBroadcast(c, REQ_HEARTBEAT,
                     new Intent(c, RestartReceiver.class),
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             am.cancel(pi);

@@ -12,6 +12,7 @@ public class WatchJob extends JobService {
         try {
             if (AppConfig.guardOn(this) && AppConfig.setupDone(this)) {
                 KeeperService.start(this);
+                Resilience.scheduleHeartbeat(this);
                 if (!GuardService.isRunning() && Resilience.accessibilityEnabled(this)) {
                     // 开关还开着但进程没在跑：拉起进程，系统通常会重新绑定无障碍服务
                     Resilience.restartSoon(this);

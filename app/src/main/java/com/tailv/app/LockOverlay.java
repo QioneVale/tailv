@@ -55,11 +55,18 @@ public class LockOverlay extends FrameLayout {
 
         /** 回到桌面。 */
         void onHome();
+
+        /** 打开他律的「任务」页。 */
+        void onOpenTasks();
+
+        /** 打开系统无障碍设置。 */
+        void onOpenAccessibility();
     }
 
     public static final int MODE_GATE = 0;
     public static final int MODE_REST = 3;
     public static final int MODE_BUDGET = 4;
+    public static final int MODE_FALLBACK = 5;
 
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -82,6 +89,8 @@ public class LockOverlay extends FrameLayout {
     private String appName = "";
 
     // ---- 闯关页状态 ----
+    private boolean gateByTask = false;
+    private final List<AppConfig.Task> blockedTasks = new ArrayList<>();
     private boolean hasCopy, hasMath, hasHold;
     private long cdTotalMs = 60000;
     private long cdEnd = 0;
@@ -254,6 +263,15 @@ public class LockOverlay extends FrameLayout {
         this.appName = appName == null ? "这个 App" : appName;
 
         mode = MODE_GATE;
+        gateByTask = false;
+        blockedTasks.clear();
+
+        // 强制模式：今天的任务还没做完 → 连闯关都不给进，先去把事做完
+        if (AppConfig.forcedGateActive(ctx)) {
+            startTaskBlockedLocked();
+            return;
+        }
+
         List<String> tasks = AppConfig.taskQueue(ctx);
         hasCopy = tasks.contains("copy");
         hasMath = tasks.contains("math");
@@ -277,7 +295,9 @@ public class LockOverlay extends FrameLayout {
         stepPill.setBackground(Ui.pill(Theme.accentSoft, ctx));
 
         title.setText("先完成，再开始");
-        subtitle.setText("「" + this.appName + "」今天还能看 "
+        String donePrefix = (AppConfig.forcedMode(ctx) && AppConfig.tasks(ctx).size() > 0)
+                ? "今日任务已全部完成。\n" : "";
+        subtitle.setText(donePrefix + "「" + this.appName + "」今天还能看 "
                 + Ui.fmtShort(AppConfig.quotaMs(ctx, this.pkg)) + "。把下面几件事做完就能开始。");
 
         contentHost.removeAllViews();
@@ -291,6 +311,63 @@ public class LockOverlay extends FrameLayout {
         post(this::requestFocus);
         handler.removeCallbacks(gateTick);
         handler.postDelayed(gateTick, 120);
+    }
+
+    /** 强制模式：任务没完成时的拦截页（只有任务清单和「去完成」）。 */
+    private void startTaskBlockedLocked() {
+        gateByTask = true;
+        blockedTasks.clear();
+        blockedTasks.addAll(AppConfig.pendingTasksToday(ctx));
+        hasCopy = hasMath = hasHold = false;
+        lastPrimaryText = "";
+        lastSecs = -1;
+
+        stepPill.setText("待完成任务");
+        stepPill.setTextColor(Theme.warn);
+        stepPill.setBackground(Ui.pill(Theme.warnSoft, ctx));
+
+        title.setText("先完成任务，再来看");
+        subtitle.setText("「" + this.appName + "」已经被锁住了。\n下面这些今天该做的事全部完成后，才会重新给你解锁的机会。");
+
+        contentHost.removeAllViews();
+        LinearLayout card = cardBox();
+        LinearLayout head = new LinearLayout(ctx);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(Ui.tv(ctx, "今天的任务", 14, Theme.text, Ui.MEDIUM),
+                new LinearLayout.LayoutParams(0, WRAP, 1));
+        head.addView(Ui.tv(ctx, "还剩 " + blockedTasks.size() + " 项", 12, Theme.warn, Ui.MEDIUM));
+        card.addView(head);
+
+        int shown = 0;
+        for (AppConfig.Task t : blockedTasks) {
+            if (shown >= 6) {
+                card.addView(Ui.tv(ctx, "… 还有 " + (blockedTasks.size() - shown) + " 项", 13, Theme.text3, Ui.REGULAR),
+                        lp(MATCH, WRAP, Gravity.START, Ui.dp(ctx, 8)));
+                break;
+            }
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            View dot = new View(ctx);
+            dot.setBackground(Ui.circleStroke(Theme.card2, Theme.stroke, ctx));
+            row.addView(dot, new LinearLayout.LayoutParams(Ui.dp(ctx, 14), Ui.dp(ctx, 14)));
+            TextView tv = Ui.tv(ctx, t.title, 15, Theme.text, Ui.MEDIUM);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, WRAP, 1);
+            tlp.setMargins(Ui.dp(ctx, 10), 0, 0, 0);
+            row.addView(tv, tlp);
+            card.addView(row, lp(MATCH, WRAP, Gravity.START, Ui.dp(ctx, shown == 0 ? 12 : 10)));
+            shown++;
+        }
+
+        TextView note = Ui.tv(ctx, "全部完成后回到这里，还需要再闯一关才能看。", 12, Theme.text3, Ui.REGULAR);
+        note.setLineSpacing(Ui.dp(ctx, 3), 1f);
+        card.addView(note, lp(MATCH, WRAP, Gravity.START, Ui.dp(ctx, 12)));
+        contentHost.addView(card, lp(MATCH, WRAP, Gravity.CENTER_HORIZONTAL, 0));
+
+        setPrimary("去完成今日任务（" + blockedTasks.size() + " 项）", true, false);
+        setSecondary("算了，不看了", true);
+        post(this::requestFocus);
     }
 
     /** 强制休息（总时长 restTotalMs，剩余 remainMs）。 */
@@ -333,8 +410,11 @@ public class LockOverlay extends FrameLayout {
         stepPill.setTextColor(Theme.danger);
         stepPill.setBackground(Ui.pill(Theme.dangerSoft, ctx));
 
-        title.setText("今天到此为止");
-        subtitle.setText("「" + this.appName + "」今日上限（" + limitMin + " 分钟）已经用完。\n明天 0 点重置。");
+        boolean hard = AppConfig.hardBlocked(ctx);
+        title.setText(hard ? "今天完全封锁" : "今天到此为止");
+        subtitle.setText(hard
+                ? "「" + this.appName + "」的每日额度是 0：今天不提供任何解锁入口。\n明天 0 点重置。"
+                : "「" + this.appName + "」今日上限（" + limitMin + " 分钟）已经用完。\n明天 0 点重置。");
 
         contentHost.removeAllViews();
         contentHost.addView(bigIcon(R.drawable.ic_shield, Theme.danger, Theme.dangerSoft),
@@ -344,12 +424,44 @@ public class LockOverlay extends FrameLayout {
         stats.setOrientation(LinearLayout.HORIZONTAL);
         stats.setBackground(Ui.roundStroke(Theme.card, Theme.cardStroke, 18, ctx));
         stats.setPadding(Ui.dp(ctx, 6), Ui.dp(ctx, 14), Ui.dp(ctx, 6), Ui.dp(ctx, 14));
-        stats.addView(statCol("今日已用", Ui.fmtShort(AppConfig.totalUsedMs(ctx, AppConfig.today())), Theme.text), weight(1));
+        stats.addView(statCol(hard ? "每日额度" : "今日已用",
+                hard ? "0 分钟" : Ui.fmtShort(AppConfig.totalUsedMs(ctx, AppConfig.today())), Theme.text), weight(1));
         stats.addView(statCol("明日重置", "0 点", Theme.text2), weight(1));
         contentHost.addView(stats, lp(MATCH, WRAP, Gravity.CENTER_HORIZONTAL, Ui.dp(ctx, 18)));
 
         setPrimary("回到桌面", true, true);
         setSecondary("打开他律", true);
+    }
+
+
+    /** 无障碍被关掉时的兜底拦截页：由常驻服务用悬浮窗显示。 */
+    public void showFallback(String appName) {
+        handler.removeCallbacksAndMessages(null);
+        hideKeyboard();
+        this.pkg = "";
+        this.appName = appName == null ? "这个 App" : appName;
+        mode = MODE_FALLBACK;
+        gateByTask = false;
+
+        stepPill.setText("守护失灵");
+        stepPill.setTextColor(Theme.danger);
+        stepPill.setBackground(Ui.pill(Theme.dangerSoft, ctx));
+
+        title.setText("守护没有生效");
+        subtitle.setText("检测到「" + this.appName + "」正在前台，但无障碍服务被系统关掉了，关卡和计时都用不了。\n重新开启无障碍，才能真正拦住它。");
+
+        contentHost.removeAllViews();
+        contentHost.addView(bigIcon(R.drawable.ic_shield, Theme.danger, Theme.dangerSoft),
+                lp(Ui.dp(ctx, 78), Ui.dp(ctx, 78), Gravity.CENTER_HORIZONTAL, Ui.dp(ctx, 4)));
+
+        LinearLayout card = cardBox();
+        TextView t = Ui.tv(ctx, "画面已经被挡住，但为了彻底切断声音和操作，请重新开启「他律」的无障碍守护。", 13, Theme.text2, Ui.REGULAR);
+        t.setLineSpacing(Ui.dp(ctx, 4), 1f);
+        card.addView(t);
+        contentHost.addView(card, lp(MATCH, WRAP, Gravity.CENTER_HORIZONTAL, Ui.dp(ctx, 16)));
+
+        setPrimary("去开启无障碍守护", true, false);
+        setSecondary("先打开他律", true);
     }
 
     // ============================================================ 闯关页：逐块搭出来
@@ -658,7 +770,7 @@ public class LockOverlay extends FrameLayout {
     };
 
     private void refreshGate() {
-        if (mode != MODE_GATE) return;
+        if (mode != MODE_GATE || gateByTask) return;
         long now = SystemClock.elapsedRealtime();
         long remain = cdEnd - now;
         if (remain < 0) remain = 0;
@@ -724,6 +836,10 @@ public class LockOverlay extends FrameLayout {
 
     private void onPrimary() {
         if (mode == MODE_GATE) {
+            if (gateByTask) {
+                listener.onOpenTasks();
+                return;
+            }
             if (pendingGrantMs < 60000L) return;
             if (cdEnd - SystemClock.elapsedRealtime() > 0 || !allTasksDone()) return;
             primary.setEnabled(false);
@@ -734,11 +850,15 @@ public class LockOverlay extends FrameLayout {
             listener.onFinish();
         } else if (mode == MODE_BUDGET) {
             listener.onHome();
+        } else if (mode == MODE_FALLBACK) {
+            listener.onOpenAccessibility();
         }
     }
 
     private void onSecondary() {
         if (mode == MODE_REST || mode == MODE_BUDGET) {
+            listener.onOpenApp();
+        } else if (mode == MODE_FALLBACK) {
             listener.onOpenApp();
         } else {
             listener.onDecline();

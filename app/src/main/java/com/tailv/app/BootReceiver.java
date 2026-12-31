@@ -14,5 +14,6 @@ public class BootReceiver extends BroadcastReceiver {
         KeeperService.start(context);
         Resilience.cancelRestart(context);
         Resilience.scheduleWatch(context);
+        Resilience.scheduleHeartbeat(context);
     }
 }

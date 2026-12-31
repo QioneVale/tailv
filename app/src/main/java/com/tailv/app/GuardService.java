@@ -89,7 +89,7 @@ public class GuardService extends AccessibilityService {
         public void onOpenApp() {
             // 面板还在屏幕上的时候再 startActivity：有可见窗口，不受后台启动限制
             post(() -> {
-                openMain();
+                openMain(MainActivity.TAB_HOME);
                 postDelayed(GuardService.this::hidePanel, 150);
             });
         }
@@ -99,6 +99,27 @@ public class GuardService extends AccessibilityService {
             post(() -> {
                 hidePanel();
                 goHome();
+            });
+        }
+
+        @Override
+        public void onOpenTasks() {
+            post(() -> {
+                openMain(MainActivity.TAB_TASKS);
+                postDelayed(GuardService.this::hidePanel, 150);
+            });
+        }
+
+        @Override
+        public void onOpenAccessibility() {
+            post(() -> {
+                try {
+                    Intent i = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {
+                }
+                postDelayed(GuardService.this::hidePanel, 150);
             });
         }
     };
@@ -244,10 +265,7 @@ public class GuardService extends AccessibilityService {
         long now = SystemClock.elapsedRealtime();
         boolean restOn = AppConfig.restEnabled(this);
 
-        // 0) 还有有效会话（已经过了关、额度也还够）：直接放行，不拦不弹
-        if (pkg.equals(sessionPkg) && now < sessionEnd) return;
-
-        // 1) 今日额度用完 → 今天到此为止
+        // 1) 今日额度用完 / 设置为完全封锁 → 今天到此为止
         if (AppConfig.quotaMs(this, pkg) < 60000L) {
             sessionPkg = null;
             sessionEnd = 0;
@@ -256,19 +274,31 @@ public class GuardService extends AccessibilityService {
             return;
         }
 
-        // 2) 还在强制休息
+        // 2) 强制模式：今天还有任务没完成 → 直接挡住，连关卡都不给进
+        if (AppConfig.forcedGateActive(this)) {
+            sessionPkg = null;
+            sessionEnd = 0;
+            flushUsage();
+            showGate(pkg);
+            return;
+        }
+
+        // 3) 还有有效会话（已经过了关、额度也还够）：直接放行，不拦不弹
+        if (pkg.equals(sessionPkg) && now < sessionEnd) return;
+
+        // 4) 还在强制休息
         if (restUntil > now) {
             showRest(pkg, restUntil - now);
             return;
         }
 
-        // 3) 强制休息开着，并且这一次的会话已经到点 → 去休息
+        // 5) 强制休息开着，并且这一次的会话已经到点 → 去休息
         if (restOn && pkg.equals(sessionPkg) && sessionEnd > 0 && now >= sessionEnd) {
             beginRest(pkg, now);
             return;
         }
 
-        // 4) 今天还没闯过关（或者设置成每次都要闯）→ 出关卡
+        // 6) 今天还没闯过关（或者设置成每次都要闯）→ 出关卡
         boolean needGate = AppConfig.gateEveryTime(this) || !AppConfig.gatePassedToday(this, pkg);
         if (needGate) {
             sessionPkg = null;
@@ -278,7 +308,7 @@ public class GuardService extends AccessibilityService {
             return;
         }
 
-        // 5) 已经过了今天这一关，而且额度还没用完 → 直接放行，不弹任何东西
+        // 7) 已经过了今天这一关，而且额度还没用完 → 直接放行，不弹任何东西
         //    （不弹面板、不切桌面，正在看的视频不会被打断）
         sessionPkg = pkg;
         sessionEnd = restOn ? now + AppConfig.grantableMs(this, pkg) : now + AppConfig.msUntilMidnight();
@@ -342,6 +372,12 @@ public class GuardService extends AccessibilityService {
             hidePanel();
             return;
         }
+        // 兜底：如果这期间强制模式被打开、任务还没做完，就不给解锁
+        if (AppConfig.forcedGateActive(this)) {
+            hidePanel();
+            showGate(pkg);
+            return;
+        }
 
         long g = Math.min(ms, AppConfig.grantableMs(this, pkg));
         if (g < 60000L) {
@@ -389,10 +425,29 @@ public class GuardService extends AccessibilityService {
             return;
         }
 
+        // 用「使用情况访问」再核对一次前台 App：无障碍事件偶尔会漏，这条通道兜住
+        if (Foreground.hasUsageAccess(this)) {
+            String fg = Foreground.currentPackage(this);
+            if (fg != null && !fg.isEmpty() && !isTransient(fg)
+                    && !fg.equals(getPackageName()) && !fg.equals(foregroundPkg)) {
+                onForegroundChanged(fg);
+            }
+        }
+
         // 面板自己负责倒计时，它在的时候不做别的
         if (panel != null) return;
 
         if (restUntil > 0 && now >= restUntil) restUntil = 0;
+
+        // 强制模式在观看中途被打开 / 任务被取消勾选 → 立刻收回会话
+        if (sessionPkg != null && AppConfig.forcedGateActive(this)) {
+            String pkg = sessionPkg;
+            flushUsage();
+            sessionPkg = null;
+            sessionEnd = 0;
+            showGate(pkg);
+            return;
+        }
 
         boolean inFront = sessionPkg != null && sessionPkg.equals(foregroundPkg) && isBlocked(foregroundPkg);
         boolean watching = inFront && now < sessionEnd;
@@ -508,10 +563,12 @@ public class GuardService extends AccessibilityService {
         }
     }
 
-    private void openMain() {
+    private void openMain(int tab) {
         try {
             Intent i = new Intent(this, MainActivity.class);
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            i.putExtra(MainActivity.EXTRA_TAB, tab);
             startActivity(i);
         } catch (Exception ignored) {
         }

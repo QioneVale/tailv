@@ -13,5 +13,6 @@ public class RestartReceiver extends BroadcastReceiver {
         if (!AppConfig.guardOn(context) || !AppConfig.setupDone(context)) return;
         KeeperService.start(context);
         Resilience.scheduleWatch(context);
+        Resilience.scheduleHeartbeat(context);
     }
 }
