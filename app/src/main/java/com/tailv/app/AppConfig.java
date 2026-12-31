@@ -56,6 +56,15 @@ public final class AppConfig {
         sp(c).edit().putBoolean("setup_done", v).apply();
     }
 
+    /** 强锁模式：0 = 未开启，1 = 设备所有者，2 = Shizuku 轻量锁。 */
+    public static int lockMode(Context c) {
+        return clamp(sp(c).getInt("lock_mode", 0), 0, 2);
+    }
+
+    public static void setLockMode(Context c, int v) {
+        sp(c).edit().putInt("lock_mode", clamp(v, 0, 2)).apply();
+    }
+
     // ------------------------------------------------------------ 拦截列表（手动添加）
 
     public static Set<String> blocked(Context c) {
@@ -72,7 +81,7 @@ public final class AppConfig {
         if (s.add(pkg)) {
             setBlocked(c, s);
             // 强模式：加进来就立刻从系统里藏掉，不用等下一次巡检
-            if (Policy.isOwner(c)) StrongLock.enforceNow(c);
+            if (Policy.active(c)) StrongLock.enforceNow(c);
         }
     }
 
@@ -80,7 +89,7 @@ public final class AppConfig {
         Set<String> s = blocked(c);
         if (s.remove(pkg)) {
             setBlocked(c, s);
-            if (Policy.isOwner(c)) StrongLock.release(c, pkg);
+            if (Policy.active(c)) StrongLock.release(c, pkg);
         }
     }
 
@@ -316,7 +325,7 @@ public final class AppConfig {
 
     /** 守护是否真的在起作用：走过了无障碍引导，或者已经激活了设备所有者。 */
     public static boolean armed(Context c) {
-        return guardOn(c) && (setupDone(c) || Policy.isOwner(c));
+        return guardOn(c) && (setupDone(c) || Policy.active(c));
     }
 
     // ------------------------------------------------------------ 常见短视频 / 自媒体 App（用于一键添加）

@@ -166,7 +166,7 @@ public class KeeperService extends Service implements LockOverlay.Listener {
 
     private void checkFallback() {
         // 系统锁：App 已经被系统隐藏，不需要悬浮窗兜底；解锁窗口里的 App 更不能被盖住
-        if (Policy.isOwner(this)) {
+        if (Policy.active(this)) {
             guardDownSince = 0L;
             hideFallback();
             return;
@@ -306,7 +306,7 @@ public class KeeperService extends Service implements LockOverlay.Listener {
         boolean acc = GuardService.isRunning();
         boolean setupDone = AppConfig.setupDone(this);
         boolean strict = AppConfig.isStrictLocked(this);
-        boolean strong = Policy.isOwner(this);
+        boolean strong = Policy.active(this);
 
         // 系统锁：每次巡检顺便对齐系统里的隐藏状态（每 2 秒一次，是到点收回的兜底）
         if (strong) {

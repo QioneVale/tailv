@@ -31,14 +31,19 @@ public final class StrongLock {
     private StrongLock() {
     }
 
-    /** 是否处于强模式（已激活设备所有者）。 */
+    /** 是否处于强模式（已激活设备所有者，或 Shizuku 轻量锁）。 */
     public static boolean isStrong(Context c) {
-        return Policy.isOwner(c);
+        return Policy.active(c);
+    }
+
+    /** 异步命令失败时清掉「已下发」的本地记录，让下一次巡检重试。 */
+    static void invalidate(String pkg) {
+        if (pkg != null) HIDDEN.remove(pkg);
     }
 
     /** 现在还有多长的解锁窗口（墙钟和单调时钟取更短的那个）。 */
     public static long revealRemainMs(Context c) {
-        if (!Policy.isOwner(c)) return 0L;
+        if (!isStrong(c)) return 0L;
         long rem = AppConfig.revealUntil(c) - System.currentTimeMillis();
         long eu = AppConfig.revealElapsedUntil(c);
         if (eu > 0L) {
@@ -49,13 +54,13 @@ public final class StrongLock {
     }
 
     public static String revealPkg(Context c) {
-        if (!Policy.isOwner(c)) return "";
+        if (!isStrong(c)) return "";
         String p = AppConfig.revealPkg(c);
         return revealRemainMs(c) > 0 ? p : "";
     }
 
     public static long restRemainMs(Context c) {
-        if (!Policy.isOwner(c)) return 0L;
+        if (!isStrong(c)) return 0L;
         long rem = AppConfig.restUntil(c) - System.currentTimeMillis();
         return rem > 0 ? rem : 0L;
     }
@@ -69,7 +74,7 @@ public final class StrongLock {
      *  - 最严防绕过：禁装新 App、禁恢复出厂、禁强停/清数据、禁安全模式。
      */
     public static void enforceNow(Context c) {
-        if (!Policy.isOwner(c) || c == null) return;
+        if (!isStrong(c) || c == null) return;
         long now = System.currentTimeMillis();
 
         if (!AppConfig.guardOn(c)) {
@@ -139,7 +144,7 @@ public final class StrongLock {
 
     /** 把某个 App 移出拦截名单时：立刻放出来并解除卸载限制。 */
     public static void release(Context c, String pkg) {
-        if (!Policy.isOwner(c) || pkg == null || pkg.isEmpty()) return;
+        if (!isStrong(c) || pkg == null || pkg.isEmpty()) return;
         applyHidden(c, pkg, false);
         if (UNINSTALL.remove(pkg)) Policy.blockUninstall(c, pkg, false);
         if (pkg.equals(AppConfig.revealPkg(c))) AppConfig.clearReveal(c);
@@ -149,7 +154,9 @@ public final class StrongLock {
 
     /** 闯关通过：放出这个 App 一段时间（并立刻扣掉对应的每日额度）。 */
     public static long grant(Context c, String pkg, long ms) {
-        if (!Policy.isOwner(c) || pkg == null || pkg.isEmpty()) return 0L;
+        if (!isStrong(c) || pkg == null || pkg.isEmpty()) return 0L;
+        // 轻量锁：放行靠 Shizuku 执行 pm enable，Shizuku 不在就放不出来，明确返回 -1
+        if (!Policy.isOwner(c) && !ShizukuLock.usable()) return -1L;
         long g = Math.min(ms, AppConfig.grantableMs(c, pkg));
         if (g < 60000L) return 0L;
         AppConfig.addUsageMs(c, pkg, g);

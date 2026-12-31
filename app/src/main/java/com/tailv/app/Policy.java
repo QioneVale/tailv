@@ -41,9 +41,15 @@ public final class Policy {
         }
     }
 
+    /** 强锁是否在起作用：设备所有者，或者账号退不掉时改用的 Shizuku 轻量锁。 */
+    public static boolean active(Context c) {
+        return isOwner(c) || ShizukuLock.active(c);
+    }
+
     /** 这个包是不是已经被系统隐藏了。 */
     public static boolean isHidden(Context c, String pkg) {
         if (pkg == null || pkg.isEmpty()) return false;
+        if (!isOwner(c)) return ShizukuLock.active(c) && ShizukuLock.isDisabled(pkg);
         try {
             DevicePolicyManager d = dpm(c);
             return d != null && d.isApplicationHidden(admin(c), pkg);
@@ -52,10 +58,13 @@ public final class Policy {
         }
     }
 
-    /** 隐藏 / 显示一个包。只有设备所有者能调用。 */
+    /** 隐藏 / 显示一个包。设备所有者走系统隐藏；轻量锁走 Shizuku 直接禁用。 */
     public static boolean setHidden(Context c, String pkg, boolean hidden) {
-        if (!isOwner(c) || pkg == null || pkg.isEmpty()) return false;
+        if (pkg == null || pkg.isEmpty()) return false;
         if (pkg.equals(c.getPackageName())) return false;
+        if (!isOwner(c)) {
+            return ShizukuLock.active(c) && ShizukuLock.apply(pkg, hidden);
+        }
         try {
             return dpm(c).setApplicationHidden(admin(c), pkg, hidden);
         } catch (Throwable t) {

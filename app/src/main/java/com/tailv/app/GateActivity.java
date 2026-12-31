@@ -23,7 +23,7 @@ public class GateActivity extends Activity {
         Theme.applyWindow(this);
 
         pkg = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_PKG);
-        if (pkg == null || pkg.isEmpty() || !Policy.isOwner(this) || !AppConfig.guardOn(this)) {
+        if (pkg == null || pkg.isEmpty() || !Policy.active(this) || !AppConfig.guardOn(this)) {
             finish();
             return;
         }
@@ -33,8 +33,33 @@ public class GateActivity extends Activity {
             @Override
             public void onGrant(long ms) {
                 long granted = StrongLock.grant(GateActivity.this, pkg, ms);
+                if (granted == -1L) {
+                    // 轻量锁放行要 Shizuku 执行 pm enable，Shizuku 不在就放不出来
+                    android.widget.Toast.makeText(GateActivity.this, "先启动 Shizuku，再回来开始看",
+                            android.widget.Toast.LENGTH_SHORT).show();
+                    finish();
+                    return;
+                }
                 if (granted <= 0L) {
                     finish();
+                    return;
+                }
+                if (ShizukuLock.active(GateActivity.this)) {
+                    // 轻量锁：等 pm enable 真正执行完再跳转，否则应用还是禁用状态打不开
+                    final long g = granted;
+                    new Thread(() -> {
+                        String out = ShizukuLock.applyBlocking(pkg, false);
+                        runOnUiThread(() -> {
+                            if (out != null && out.toLowerCase().contains("error")) {
+                                android.widget.Toast.makeText(GateActivity.this, "放行失败，先启动 Shizuku 再试",
+                                        android.widget.Toast.LENGTH_SHORT).show();
+                                finish();
+                                return;
+                            }
+                            launch(pkg);
+                            finish();
+                        });
+                    }, "tailv-grant").start();
                     return;
                 }
                 launch(pkg);

@@ -385,7 +385,7 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {
         }
         rebuild();
-        if (!GuardService.isRunning() && !Policy.isOwner(this)) {
+        if (!GuardService.isRunning() && !Policy.active(this)) {
             if (wasSetUp) openAccessibilitySettings();
             else openAccessibilitySheet();
         }
@@ -412,7 +412,7 @@ public class MainActivity extends Activity {
         if (homePill == null || homePillText == null) return;
         boolean on = AppConfig.guardOn(this);
         boolean acc = GuardService.isRunning();
-        boolean owner = Policy.isOwner(this);
+        boolean owner = Policy.active(this);
         String s;
         int fg, bg;
         if (!on) {
@@ -470,7 +470,7 @@ public class MainActivity extends Activity {
     /** 首页的受限应用：一排图标，点一下就去静候 / 打开。 */
     private View homeAppsCard() {
         LinearLayout card = card();
-        final boolean owner = Policy.isOwner(this);
+        final boolean owner = Policy.active(this);
         final boolean guardOn = AppConfig.guardOn(this);
 
         if (!owner) {
@@ -658,7 +658,7 @@ public class MainActivity extends Activity {
     }
 
     private void openGate(String pkg) {
-        if (!Policy.isOwner(this)) {
+        if (!Policy.active(this)) {
             toast("先开启系统锁");
             showTab(TAB_SETTINGS);
             return;
@@ -749,6 +749,29 @@ public class MainActivity extends Activity {
         c.addView(cancel);
 
         sheet.show(c);
+    }
+
+    /** 不退出账号，直接用 Shizuku 把受限应用禁用掉（轻量锁）。 */
+    private void startLiteLock() {
+        if (!Activate.shizukuRunning()) {
+            toast("先启动 Shizuku，再回来开启");
+            Activate.openShizuku(this);
+            return;
+        }
+        if (!Activate.shizukuGranted()) {
+            Activate.requestShizuku();
+            toast("请先允许他律使用 Shizuku");
+            return;
+        }
+        AppConfig.setLockMode(this, 2);
+        AppConfig.setGuardOn(this, true);
+        try {
+            StrongLock.enforceNow(this);
+        } catch (Throwable ignored) {
+        }
+        KeeperService.start(this);
+        toast("轻量锁已开启");
+        rebuild();
     }
 
     private void runActivation() {
@@ -882,8 +905,8 @@ public class MainActivity extends Activity {
     /** 账号拦截：把设备上真实存在的登录账号列出来，引导退出，退出后自动继续。 */
     private void showAccountSheet(String out, final List<Activate.AccountEntry> accounts) {
         LinearLayout c = column(0, 0, 0, 0);
-        c.addView(Ui.tv(this, "系统锁没有开启", 22, Theme.danger, Ui.HEAVY));
-        c.addView(Ui.tv(this, "安卓规定：开启前手机里不能有任何登录账号。退掉之后可以重新登录，系统锁不受影响。",
+        c.addView(Ui.tv(this, "账号挡住了系统锁", 22, Theme.danger, Ui.HEAVY));
+        c.addView(Ui.tv(this, "安卓规定：开启前不能有登录账号。不想退账号？用轻量锁直接开。",
                 12.5f, Theme.warn, Ui.REGULAR), topLp(8));
 
         LinearLayout list = listCard();
@@ -919,15 +942,26 @@ public class MainActivity extends Activity {
         c.addView(Ui.tv(this, tip, 11.5f, Theme.text3, Ui.REGULAR), topLp(12));
 
         final Sheet sheet = new Sheet(this, overlayHost);
-        TextView go = accentButton("去账号设置");
-        go.setOnClickListener(v -> Activate.openAccountsSettings(this));
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 52));
-        glp.topMargin = Ui.dp(this, 16);
-        c.addView(go, glp);
+        TextView lite = accentButton("用轻量锁直接开启");
+        lite.setOnClickListener(v -> {
+            sheet.dismiss();
+            startLiteLock();
+        });
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 52));
+        llp.topMargin = Ui.dp(this, 16);
+        c.addView(lite, llp);
+        c.addView(Ui.tv(this, "直接禁用受限应用，重启也锁得住。不能防卸载，放行时要 Shizuku 在运行。",
+                11.5f, Theme.text3, Ui.REGULAR), topLp(8));
 
-        TextView retry = Ui.tv(this, "已退出，重新检测", 14, Theme.accent, Ui.MEDIUM);
+        TextView go = Ui.tv(this, "我去退出账号（退出后自动开启）", 14, Theme.accent, Ui.MEDIUM);
+        go.setGravity(Gravity.CENTER);
+        go.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 6));
+        go.setOnClickListener(v -> Activate.openAccountsSettings(this));
+        c.addView(go);
+
+        TextView retry = Ui.tv(this, "已退出，重新检测", 13, Theme.text3, Ui.MEDIUM);
         retry.setGravity(Gravity.CENTER);
-        retry.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 6));
+        retry.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 6));
         retry.setOnClickListener(v -> {
             sheet.dismiss();
             runActivation();
@@ -980,6 +1014,7 @@ public class MainActivity extends Activity {
 
     private void showActivationResult(boolean ok, String out) {
         if (ok) {
+            AppConfig.setLockMode(this, 1);
             try {
                 StrongLock.enforceNow(this);
             } catch (Throwable ignored) {
@@ -1564,6 +1599,7 @@ public class MainActivity extends Activity {
         // 系统锁
         page.addView(sectionLabel("系统锁"));
         final boolean ownerNow = Policy.isOwner(this);
+        final boolean liteNow = ShizukuLock.active(this);
         LinearLayout strongCard = card();
         if (ownerNow) {
             LinearLayout r = row();
@@ -1599,6 +1635,46 @@ public class MainActivity extends Activity {
                                 StrongLock.releaseAll(this);
                             } catch (Throwable ignored) {
                             }
+                            AppConfig.setLockMode(this, 0);
+                            toast("已解除");
+                            showTab(TAB_SETTINGS);
+                        });
+            });
+            strongCard.addView(off, topLp(8));
+        } else if (liteNow) {
+            LinearLayout r = row();
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            FrameLayout ic = new FrameLayout(this);
+            ic.setBackground(Ui.circle(Theme.accentSoft, this));
+            ImageView iv = new ImageView(this);
+            iv.setImageResource(R.drawable.ic_shield);
+            iv.setColorFilter(Theme.accent);
+            ic.addView(iv, new FrameLayout.LayoutParams(Ui.dp(this, 19), Ui.dp(this, 19), Gravity.CENTER));
+            r.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42)));
+            LinearLayout col = column(0, 0, 0, 0);
+            col.addView(Ui.tv(this, "轻量锁已开启", 15.5f, Theme.text, Ui.MEDIUM));
+            col.addView(Ui.tv(this, "已禁用受限应用 · 重启仍锁得住", 11.5f, Theme.text3, Ui.REGULAR), topLp(3));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+            clp.leftMargin = Ui.dp(this, 12);
+            r.addView(col, clp);
+            strongCard.addView(r);
+            strongCard.addView(Ui.tv(this, "放行与收回要 Shizuku 在运行 · 不能防卸载", 11.5f, Theme.text3, Ui.MEDIUM), topLp(12));
+            TextView off = Ui.tv(this, "解除轻量锁", 12.5f, Theme.danger, Ui.MEDIUM);
+            off.setGravity(Gravity.CENTER);
+            off.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 4));
+            off.setOnClickListener(v -> {
+                if (AppConfig.isStrictLocked(this)) {
+                    toast("锁定期内不可解除");
+                    return;
+                }
+                openTypingConfirm("解除轻量锁",
+                        "解除后受限应用恢复显示。",
+                        "我要解除轻量锁", "解除并放行", () -> {
+                            try {
+                                StrongLock.releaseAll(this);
+                            } catch (Throwable ignored) {
+                            }
+                            AppConfig.setLockMode(this, 0);
                             toast("已解除");
                             showTab(TAB_SETTINGS);
                         });
@@ -1665,6 +1741,8 @@ public class MainActivity extends Activity {
         stateCard.addView(Ui.divider(this));
         if (ownerNow) {
             stateCard.addView(stateRow("系统锁", "不可卸载 · 不可强停", "已开", true, null));
+        } else if (liteNow) {
+            stateCard.addView(stateRow("轻量锁", "Shizuku 直接禁用应用", "已开", true, null));
         } else {
             final boolean admin = isAdminActive();
             stateCard.addView(stateRow("卸载保护", "卸载前多一步", admin ? "已开" : "启用", admin, admin ? null : this::confirmAdmin));
@@ -1693,7 +1771,7 @@ public class MainActivity extends Activity {
             page.addView(pause, plp);
         }
 
-        TextView about = Ui.tv(this, "他律 5.2.0 · 无网络权限", 10.5f, Theme.text3, Ui.REGULAR);
+        TextView about = Ui.tv(this, "他律 5.3.0 · 无网络权限", 10.5f, Theme.text3, Ui.REGULAR);
         about.setGravity(Gravity.CENTER);
         about.setLetterSpacing(0.08f);
         page.addView(about, topLp(18));
