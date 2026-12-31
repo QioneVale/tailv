@@ -8,14 +8,16 @@ import android.view.View;
 import android.view.Window;
 
 /**
- * 动态主题：深色 / 浅色 + 4 种颜色（橙 / 绿 / 棕 / 藏青）。
+ * 动态主题：深色 / 浅色 + 与自定义色板一致的 8 种颜色。
  * 底色用中性暖炭，强调色只留给真正重要的东西。
  */
 public final class Theme {
 
-    public static final String[] ACCENTS = {"橙", "绿", "棕", "藏青"};
-    private static final int[] DARK_ACCENT = {0xFFF0894B, 0xFF4FBD8D, 0xFFC69467, 0xFF7C9CE0};
-    private static final int[] LIGHT_ACCENT = {0xFFC2561B, 0xFF2F7D5C, 0xFF8B5A33, 0xFF22385C};
+    public static final String[] ACCENTS = {"纯白", "琥珀", "橙", "绿", "棕", "藏青", "墨黑", "柔灰"};
+    private static final int[] DARK_ACCENT =
+            {0xFFFFFFFF, 0xFFE0A458, 0xFFF0894B, 0xFF4FBD8D, 0xFFC69467, 0xFF7C9CE0, 0xFF181818, 0xFF8A8D94};
+    private static final int[] LIGHT_ACCENT =
+            {0xFFFFFFFF, 0xFFB5792B, 0xFFC2561B, 0xFF2F7D5C, 0xFF8B5A33, 0xFF22385C, 0xFF181818, 0xFF8A8D94};
 
     /** 自定义颜色的色板：0 默认、1 纯白、2 主色、3 琥珀、4 橙、5 绿、6 棕、7 藏青、8 墨黑、9 柔灰。 */
     public static final String[] SWATCH_NAMES = {"默认", "纯白", "主色", "琥珀", "橙", "绿", "棕", "藏青", "墨黑", "柔灰"};
@@ -73,7 +75,8 @@ public final class Theme {
         }
         cardStroke = mix(stroke, card, dark ? 0.55f : 0.45f);
         accent = accentRaw;
-        onAccent = dark ? 0xFF140F0A : 0xFFFFFFFF;
+        // 按亮度自动选按钮上的文字色：白 / 琥珀 / 墨黑这些极端色也不会看不清
+        onAccent = luminance(accentRaw) > 0.46 ? 0xFF181818 : 0xFFFFFFFF;
         accentSoft = mix(accent, bg, dark ? 0.16f : 0.12f);
         accentEdge = mix(accent, bg, dark ? 0.52f : 0.62f);
         dangerSoft = mix(danger, bg, dark ? 0.16f : 0.12f);
@@ -98,6 +101,11 @@ public final class Theme {
     /** 数字 / 提示文字未自定义时用的默认色（给色板里的「默认」色点显示）。 */
     public static int defaultFor(boolean forDigit) {
         return forDigit ? text : warn;
+    }
+
+    /** 颜色相对亮度（0 黑 ~ 1 白）。 */
+    public static float luminance(int color) {
+        return (0.2126f * Color.red(color) + 0.7152f * Color.green(color) + 0.0722f * Color.blue(color)) / 255f;
     }
 
     /** 把 fg 按 (1-a) 与 bg 按 a 混色。 */

@@ -81,8 +81,8 @@ public class MainActivity extends Activity {
                 @Override
                 public void onRequestPermissionResult(int requestCode, int grantResult) {
                     if (requestCode != Activate.REQ_SHIZUKU) return;
-                    if (grantResult == PackageManager.PERMISSION_GRANTED) runActivation();
-                    else toast("Shizuku 没有授权，激活已取消");
+                    if (grantResult == PackageManager.PERMISSION_GRANTED) startLiteLock();
+                    else toast("Shizuku 没有授权，系统锁未开启");
                 }
             };
 
@@ -485,7 +485,7 @@ public class MainActivity extends Activity {
             r.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
             LinearLayout col = column(0, 0, 0, 0);
             col.addView(Ui.tv(this, "系统锁未开启", 15, Theme.text, Ui.MEDIUM));
-            col.addView(Ui.tv(this, "关掉无障碍就绕过去了", 11.5f, Theme.text3, Ui.REGULAR), topLp(3));
+            col.addView(Ui.tv(this, "用 Shizuku 一键禁用受限应用", 11.5f, Theme.text3, Ui.REGULAR), topLp(3));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP, 1f);
             clp.leftMargin = Ui.dp(this, 12);
             r.addView(col, clp);
@@ -684,12 +684,12 @@ public class MainActivity extends Activity {
     private void openActivateSheet() {
         LinearLayout c = column(0, 0, 0, 0);
         c.addView(Ui.tv(this, "开启系统锁", 22, Theme.text, Ui.HEAVY));
-        c.addView(Ui.tv(this, "一次开启，之后不再需要 Shizuku，重启也不会丢。", 12.5f, Theme.text2, Ui.REGULAR), topLp(8));
+        c.addView(Ui.tv(this, "用 Shizuku 直接禁用受限应用，重启也锁得住。", 12.5f, Theme.text2, Ui.REGULAR), topLp(8));
 
         String[] steps = {
-                "装好 Shizuku",
-                "用无线调试启动它",
-                "回来点下面的按钮并允许授权"
+                "装好并启动 Shizuku",
+                "允许「他律」使用 Shizuku",
+                "点下面开启，受限应用立刻消失"
         };
         for (int i = 0; i < steps.length; i++) {
             LinearLayout r = row();
@@ -706,14 +706,11 @@ public class MainActivity extends Activity {
             c.addView(r, rlp);
         }
 
-        c.addView(Ui.tv(this, "开启前要暂时退掉所有登录账号、删掉手机分身；开启后可以照常登录",
-                12, Theme.warn, Ui.MEDIUM), topLp(14));
-
         final Sheet sheet = new Sheet(this, overlayHost);
         String label;
         if (!Activate.shizukuInstalled(this)) label = "还没有安装 Shizuku";
         else if (!Activate.shizukuRunning()) label = "打开 Shizuku 启动服务";
-        else label = "用 Shizuku 开启";
+        else label = "开启系统锁";
         TextView go = accentButton(label);
         go.setOnClickListener(v -> {
             if (!Activate.shizukuRunning()) {
@@ -725,22 +722,12 @@ public class MainActivity extends Activity {
                 }
                 return;
             }
-            if (!Activate.shizukuGranted()) {
-                toast("请在弹窗里允许「他律」");
-                sheet.dismiss();
-                Activate.requestShizuku();
-                return;
-            }
             sheet.dismiss();
-            runActivation();
+            startLiteLock();
         });
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 52));
         glp.topMargin = Ui.dp(this, 16);
         c.addView(go, glp);
-
-        TextView adb = Ui.tv(this, "或用电脑：" + Activate.ADB_CMD, 11, Theme.text3, Ui.REGULAR);
-        adb.setTextIsSelectable(true);
-        c.addView(adb, topLp(12));
 
         TextView cancel = Ui.tv(this, "再想想", 14, Theme.text2, Ui.MEDIUM);
         cancel.setGravity(Gravity.CENTER);
@@ -751,7 +738,7 @@ public class MainActivity extends Activity {
         sheet.show(c);
     }
 
-    /** 不退出账号，直接用 Shizuku 把受限应用禁用掉（轻量锁）。 */
+    /** 用 Shizuku 直接把受限应用禁用掉（系统锁）。 */
     private void startLiteLock() {
         if (!Activate.shizukuRunning()) {
             toast("先启动 Shizuku，再回来开启");
@@ -770,7 +757,7 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {
         }
         KeeperService.start(this);
-        toast("轻量锁已开启");
+        toast("系统锁已开启");
         rebuild();
     }
 
@@ -1541,16 +1528,19 @@ public class MainActivity extends Activity {
             final int idx = i;
             FrameLayout f = new FrameLayout(this);
             boolean sel = i == curAccent;
-            f.setBackground(Ui.circleStroke(sel ? Theme.accentSoft : 0x00000000, sel ? Theme.accent : 0x00000000, this));
+            int col = rawAccent(i);
+            boolean white = (col & 0x00FFFFFF) == 0x00FFFFFF;
+            f.setBackground(Ui.circleStroke(sel ? Theme.accentSoft : 0x00000000,
+                    sel ? (white ? Theme.text3 : Theme.accent) : 0x00000000, this));
             View dot = new View(this);
-            dot.setBackground(Ui.circle(rawAccent(i), this));
-            f.addView(dot, new FrameLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22), Gravity.CENTER));
+            dot.setBackground(white ? Ui.circleStroke(0xFFFFFFFF, Theme.stroke, this) : Ui.circle(col, this));
+            f.addView(dot, new FrameLayout.LayoutParams(Ui.dp(this, 21), Ui.dp(this, 21), Gravity.CENTER));
             Fx.press(f);
             f.setOnClickListener(v -> {
                 AppConfig.setAccentIndex(this, idx);
                 recreate();
             });
-            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 40));
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 40));
             dots.addView(f, flp);
         }
         look.addView(dots);
@@ -1598,10 +1588,9 @@ public class MainActivity extends Activity {
 
         // 系统锁
         page.addView(sectionLabel("系统锁"));
-        final boolean ownerNow = Policy.isOwner(this);
-        final boolean liteNow = ShizukuLock.active(this);
+        final boolean locked = ShizukuLock.active(this);
         LinearLayout strongCard = card();
-        if (ownerNow) {
+        if (locked) {
             LinearLayout r = row();
             r.setGravity(Gravity.CENTER_VERTICAL);
             FrameLayout ic = new FrameLayout(this);
@@ -1613,12 +1602,12 @@ public class MainActivity extends Activity {
             r.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42)));
             LinearLayout col = column(0, 0, 0, 0);
             col.addView(Ui.tv(this, "系统锁已开启", 15.5f, Theme.text, Ui.MEDIUM));
-            col.addView(Ui.tv(this, "重启、关机、杀后台都锁得住", 11.5f, Theme.text3, Ui.REGULAR), topLp(3));
+            col.addView(Ui.tv(this, "已禁用受限应用 · 重启仍锁得住", 11.5f, Theme.text3, Ui.REGULAR), topLp(3));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP, 1f);
             clp.leftMargin = Ui.dp(this, 12);
             r.addView(col, clp);
             strongCard.addView(r);
-            strongCard.addView(Ui.tv(this, "禁卸载 · 禁装新应用 · 禁恢复出厂 · 禁强停", 11.5f, Theme.text3, Ui.MEDIUM), topLp(12));
+            strongCard.addView(Ui.tv(this, "放行与收回需要 Shizuku 在运行", 11.5f, Theme.text3, Ui.MEDIUM), topLp(12));
             TextView off = Ui.tv(this, "解除系统锁", 12.5f, Theme.danger, Ui.MEDIUM);
             off.setGravity(Gravity.CENTER);
             off.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 4));
@@ -1628,48 +1617,8 @@ public class MainActivity extends Activity {
                     return;
                 }
                 openTypingConfirm("解除系统锁",
-                        "解除后所有应用重新显示，防绕过限制全部撤掉。",
-                        "我要解除系统锁", "解除并放行", () -> {
-                            Policy.clearOwner(this);
-                            try {
-                                StrongLock.releaseAll(this);
-                            } catch (Throwable ignored) {
-                            }
-                            AppConfig.setLockMode(this, 0);
-                            toast("已解除");
-                            showTab(TAB_SETTINGS);
-                        });
-            });
-            strongCard.addView(off, topLp(8));
-        } else if (liteNow) {
-            LinearLayout r = row();
-            r.setGravity(Gravity.CENTER_VERTICAL);
-            FrameLayout ic = new FrameLayout(this);
-            ic.setBackground(Ui.circle(Theme.accentSoft, this));
-            ImageView iv = new ImageView(this);
-            iv.setImageResource(R.drawable.ic_shield);
-            iv.setColorFilter(Theme.accent);
-            ic.addView(iv, new FrameLayout.LayoutParams(Ui.dp(this, 19), Ui.dp(this, 19), Gravity.CENTER));
-            r.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42)));
-            LinearLayout col = column(0, 0, 0, 0);
-            col.addView(Ui.tv(this, "轻量锁已开启", 15.5f, Theme.text, Ui.MEDIUM));
-            col.addView(Ui.tv(this, "已禁用受限应用 · 重启仍锁得住", 11.5f, Theme.text3, Ui.REGULAR), topLp(3));
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP, 1f);
-            clp.leftMargin = Ui.dp(this, 12);
-            r.addView(col, clp);
-            strongCard.addView(r);
-            strongCard.addView(Ui.tv(this, "放行与收回要 Shizuku 在运行 · 不能防卸载", 11.5f, Theme.text3, Ui.MEDIUM), topLp(12));
-            TextView off = Ui.tv(this, "解除轻量锁", 12.5f, Theme.danger, Ui.MEDIUM);
-            off.setGravity(Gravity.CENTER);
-            off.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 4));
-            off.setOnClickListener(v -> {
-                if (AppConfig.isStrictLocked(this)) {
-                    toast("锁定期内不可解除");
-                    return;
-                }
-                openTypingConfirm("解除轻量锁",
                         "解除后受限应用恢复显示。",
-                        "我要解除轻量锁", "解除并放行", () -> {
+                        "我要解除系统锁", "解除并放行", () -> {
                             try {
                                 StrongLock.releaseAll(this);
                             } catch (Throwable ignored) {
@@ -1692,7 +1641,7 @@ public class MainActivity extends Activity {
             r.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42)));
             LinearLayout col = column(0, 0, 0, 0);
             col.addView(Ui.tv(this, "系统锁未开启", 15.5f, Theme.text, Ui.MEDIUM));
-            col.addView(Ui.tv(this, "现在关掉无障碍就绕过去了", 11.5f, Theme.text3, Ui.REGULAR), topLp(3));
+            col.addView(Ui.tv(this, "用 Shizuku 一键禁用受限应用", 11.5f, Theme.text3, Ui.REGULAR), topLp(3));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP, 1f);
             clp.leftMargin = Ui.dp(this, 12);
             r.addView(col, clp);
@@ -1702,9 +1651,6 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams alpp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 48));
             alpp.topMargin = Ui.dp(this, 16);
             strongCard.addView(act, alpp);
-            TextView adb = Ui.tv(this, "或用电脑：" + Activate.ADB_CMD, 10.5f, Theme.text3, Ui.REGULAR);
-            adb.setTextIsSelectable(true);
-            strongCard.addView(adb, topLp(10));
         }
         addCard(page, strongCard, 0);
 
@@ -1725,28 +1671,12 @@ public class MainActivity extends Activity {
         // 守护项
         page.addView(sectionLabel("守护项"));
         LinearLayout stateCard = listCard();
-        final boolean acc = GuardService.isRunning();
-        stateCard.addView(stateRow("无障碍", "识别前台应用", acc ? "已开" : "去开启", acc, acc ? null : this::openAccessibilitySheet));
+        final boolean shOk = Activate.shizukuRunning() && Activate.shizukuGranted();
+        stateCard.addView(stateRow("Shizuku", "系统锁的连接", shOk ? "已连接" : "去启动", shOk,
+                shOk ? null : () -> Activate.openShizuku(this)));
         stateCard.addView(Ui.divider(this));
         final boolean batteryOk = isIgnoringBattery();
         stateCard.addView(stateRow("后台常驻", "忽略电池优化", batteryOk ? "已开" : "去设置", batteryOk, batteryOk ? null : this::requestIgnoreBattery));
-        stateCard.addView(Ui.divider(this));
-        final boolean overlayOk = Settings.canDrawOverlays(this);
-        stateCard.addView(stateRow("悬浮窗", "兜底拦截", overlayOk ? "已开" : "去开启", overlayOk, overlayOk ? null : this::requestOverlay));
-        stateCard.addView(Ui.divider(this));
-        final boolean usageOk = Foreground.hasUsageAccess(this);
-        stateCard.addView(stateRow("用量核对", "复核前台应用", usageOk ? "已开" : "去授权", usageOk, usageOk ? null : this::requestUsage));
-        stateCard.addView(Ui.divider(this));
-        stateCard.addView(stateRow("自启动", "防止被清理", "去设置", false, this::openAppDetails));
-        stateCard.addView(Ui.divider(this));
-        if (ownerNow) {
-            stateCard.addView(stateRow("系统锁", "不可卸载 · 不可强停", "已开", true, null));
-        } else if (liteNow) {
-            stateCard.addView(stateRow("轻量锁", "Shizuku 直接禁用应用", "已开", true, null));
-        } else {
-            final boolean admin = isAdminActive();
-            stateCard.addView(stateRow("卸载保护", "卸载前多一步", admin ? "已开" : "启用", admin, admin ? null : this::confirmAdmin));
-        }
         if (Build.VERSION.SDK_INT >= 33 && !hasNotifPermission()) {
             stateCard.addView(Ui.divider(this));
             stateCard.addView(stateRow("通知", "常驻状态与提醒", "去授权", false,
@@ -1771,7 +1701,7 @@ public class MainActivity extends Activity {
             page.addView(pause, plp);
         }
 
-        TextView about = Ui.tv(this, "他律 5.3.0 · 无网络权限", 10.5f, Theme.text3, Ui.REGULAR);
+        TextView about = Ui.tv(this, "他律 5.4.0 · 无网络权限", 10.5f, Theme.text3, Ui.REGULAR);
         about.setGravity(Gravity.CENTER);
         about.setLetterSpacing(0.08f);
         page.addView(about, topLp(18));
@@ -1842,7 +1772,10 @@ public class MainActivity extends Activity {
             f.setBackground(Ui.circleStroke(idx == cur ? Theme.accentSoft : 0x00000000,
                     idx == cur ? Theme.accent : 0x00000000, this));
             View dot = new View(this);
-            dot.setBackground(Ui.circle(Theme.swatch(idx, fallback), this));
+            int swCol = Theme.swatch(idx, fallback);
+            dot.setBackground((swCol & 0x00FFFFFF) == 0x00FFFFFF
+                    ? Ui.circleStroke(0xFFFFFFFF, Theme.stroke, this)
+                    : Ui.circle(swCol, this));
             f.addView(dot, new FrameLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24), Gravity.CENTER));
             Fx.press(f);
             f.setOnClickListener(v -> {
@@ -2030,7 +1963,6 @@ public class MainActivity extends Activity {
             sheet.dismiss();
             toast("已进入锁定期 · " + dd + " 天");
             showTab(tab);
-            if (!isAdminActive() && !Policy.isOwner(this)) sheetAdminSuggest();
         });
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 52));
         clp.topMargin = Ui.dp(this, 16);

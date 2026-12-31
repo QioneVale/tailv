@@ -364,7 +364,16 @@ public final class AppConfig {
     }
 
     public static int accentIndex(Context c) {
-        return clamp(sp(c).getInt("accent_index", 0), 0, Theme.ACCENTS.length - 1);
+        SharedPreferences p = sp(c);
+        if (!p.contains("accent_index")) return 2; // 新装默认「橙」
+        int v = p.getInt("accent_index", 2);
+        // 5.3 之前只有 4 个颜色（橙 / 绿 / 棕 / 藏青），迁移到 8 色色板
+        if (!p.getBoolean("accent_palette_v2", false)) {
+            int[] oldToNew = {2, 3, 4, 5};
+            v = oldToNew[clamp(v, 0, oldToNew.length - 1)];
+            p.edit().putInt("accent_index", v).putBoolean("accent_palette_v2", true).apply();
+        }
+        return clamp(v, 0, Theme.ACCENTS.length - 1);
     }
 
     public static void setAccentIndex(Context c, int v) {
