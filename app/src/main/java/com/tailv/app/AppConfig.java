@@ -362,6 +362,24 @@ public final class AppConfig {
         sp(c).edit().putInt("accent_index", clamp(v, 0, Theme.ACCENTS.length - 1)).apply();
     }
 
+    /** 圆环里大数字的颜色（Theme.SWATCH_NAMES 下标，0 = 默认）。 */
+    public static int digitColorIndex(Context c) {
+        return clamp(sp(c).getInt("digit_color", 0), 0, Theme.SWATCH_NAMES.length - 1);
+    }
+
+    public static void setDigitColorIndex(Context c, int v) {
+        sp(c).edit().putInt("digit_color", clamp(v, 0, Theme.SWATCH_NAMES.length - 1)).apply();
+    }
+
+    /** 事项提示文字（「还差 N 项」）的颜色（0 = 默认琥珀）。 */
+    public static int hintColorIndex(Context c) {
+        return clamp(sp(c).getInt("hint_color", 0), 0, Theme.SWATCH_NAMES.length - 1);
+    }
+
+    public static void setHintColorIndex(Context c, int v) {
+        sp(c).edit().putInt("hint_color", clamp(v, 0, Theme.SWATCH_NAMES.length - 1)).apply();
+    }
+
     // ------------------------------------------------------------ 严格模式
 
     public static boolean isStrictLocked(Context c) {

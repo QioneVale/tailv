@@ -69,6 +69,12 @@ public class MainActivity extends Activity {
     private View homeDot;
     private boolean revealAtBuild = false;
 
+    /** 自定义颜色面板里的色点与预览。 */
+    private FrameLayout[] colorDigitFrames;
+    private FrameLayout[] colorHintFrames;
+    private TextView colorPreviewNum;
+    private TextView colorPreviewHint;
+
     /** Shizuku 授权结果回调（只用于一次性激活设备所有者）。 */
     private final rikka.shizuku.Shizuku.OnRequestPermissionResultListener shizukuPerm =
             new rikka.shizuku.Shizuku.OnRequestPermissionResultListener() {
@@ -596,7 +602,7 @@ public class MainActivity extends Activity {
         col.addView(Ui.tv(this, "今日事项", 13.5f, Theme.text, Ui.MEDIUM));
         String sub = all.isEmpty() ? "添加第一件事" : (pending.isEmpty() ? "全部完成" : "还差 " + pending.size() + " 项");
         col.addView(Ui.tv(this, sub, 11.5f,
-                all.isEmpty() ? Theme.text3 : (pending.isEmpty() ? Theme.accent : Theme.warn), Ui.REGULAR), topLp(3));
+                all.isEmpty() ? Theme.text3 : (pending.isEmpty() ? Theme.accent : Theme.hint), Ui.REGULAR), topLp(3));
         r.addView(col, clp);
 
         if (forced && !pending.isEmpty()) {
@@ -700,7 +706,7 @@ public class MainActivity extends Activity {
             c.addView(r, rlp);
         }
 
-        c.addView(Ui.tv(this, "手机里不能有其他用户（手机分身 / 应用双开 / 隐私空间），也不能有登录账号",
+        c.addView(Ui.tv(this, "开启前要暂时退掉所有登录账号、删掉手机分身；开启后可以照常登录",
                 12, Theme.warn, Ui.MEDIUM), topLp(14));
 
         final Sheet sheet = new Sheet(this, overlayHost);
@@ -746,11 +752,16 @@ public class MainActivity extends Activity {
     }
 
     private void runActivation() {
+        if (Policy.isOwner(this)) {
+            showActivationResult(true, "已经是设备所有者");
+            return;
+        }
         toast("正在开启，请稍等…");
         new Thread(() -> {
             try {
                 DevicePolicyManager d = Policy.dpm(this);
-                if (d != null && !Policy.isOwner(this) && d.isAdminActive(Policy.admin(this))) {
+                // 先清掉自己残留的管理员身份，避免「already an active admin」干扰
+                if (d != null && d.isAdminActive(Policy.admin(this))) {
                     d.removeActiveAdmin(Policy.admin(this));
                 }
             } catch (Throwable ignored) {
@@ -760,12 +771,58 @@ public class MainActivity extends Activity {
             final boolean multi = !ok && Activate.multiUserError(out);
             final boolean account = !ok && !multi && Activate.accountError(out);
             final List<Activate.UserEntry> users = multi ? Activate.listUsers() : null;
+            final List<Activate.AccountEntry> accounts = account ? Activate.listAccounts() : null;
             runOnUiThread(() -> {
-                if (ok) showActivationResult(true, out, false);
+                if (ok) showActivationResult(true, out);
                 else if (multi) showMultiUserSheet(users);
-                else showActivationResult(false, out, account);
+                else if (account) showAccountSheet(out, accounts);
+                else showActivationResult(false, out);
             });
         }, "tailv-activate").start();
+    }
+
+    /** 当前显示的面板上的一轮轮询：等障碍清掉后自动继续开启。 */
+    private Runnable readyPoll;
+
+    /**
+     * 面板开着的时候每 2.5 秒检查一次：多用户删了 / 账号退了 → 自动重新开启。
+     * 用户去系统设置里操作，回来时往往已经自动接上了。
+     */
+    private void beginReadyPoll(final Sheet sheet, final boolean checkAccounts) {
+        readyPoll = new Runnable() {
+            @Override
+            public void run() {
+                if (sheet == null || !sheet.isShowing()) return;
+                new Thread(() -> {
+                    boolean ready;
+                    if (checkAccounts) {
+                        ready = Activate.countAccounts() == 0;
+                    } else {
+                        // 读到的用户列表里至少有机主本人，读空说明命令没执行成功，别乱继续
+                        List<Activate.UserEntry> us = Activate.listUsers();
+                        ready = !us.isEmpty();
+                        for (Activate.UserEntry u : us) {
+                            if (u.id != 0 && !u.current) {
+                                ready = false;
+                                break;
+                            }
+                        }
+                    }
+                    final boolean ok = ready;
+                    runOnUiThread(() -> {
+                        if (sheet == null || !sheet.isShowing()) return;
+                        if (ok) {
+                            sheet.dismiss();
+                            toast("障碍已清除，正在开启…");
+                            handler.postDelayed(MainActivity.this::runActivation, 150L);
+                        } else {
+                            handler.postDelayed(readyPoll, 2500L);
+                        }
+                    });
+                }, "tailv-ready-poll").start();
+            }
+        };
+        handler.postDelayed(readyPoll, 2500L);
     }
 
     /** 多用户拦截：列出设备上的其他用户，允许逐个移除后再试。 */
@@ -819,6 +876,73 @@ public class MainActivity extends Activity {
         c.addView(close);
 
         sheet.show(c);
+        beginReadyPoll(sheet, false);
+    }
+
+    /** 账号拦截：把设备上真实存在的登录账号列出来，引导退出，退出后自动继续。 */
+    private void showAccountSheet(String out, final List<Activate.AccountEntry> accounts) {
+        LinearLayout c = column(0, 0, 0, 0);
+        c.addView(Ui.tv(this, "系统锁没有开启", 22, Theme.danger, Ui.HEAVY));
+        c.addView(Ui.tv(this, "安卓规定：开启前手机里不能有任何登录账号。退掉之后可以重新登录，系统锁不受影响。",
+                12.5f, Theme.warn, Ui.REGULAR), topLp(8));
+
+        LinearLayout list = listCard();
+        if (accounts == null || accounts.isEmpty()) {
+            list.addView(Ui.tv(this, "没读到最后有哪些账号（可能刚退出、系统还没刷新）。点「已退出，重新检测」再试一次。",
+                    13, Theme.text2, Ui.REGULAR));
+        } else {
+            for (int i = 0; i < accounts.size(); i++) {
+                Activate.AccountEntry a = accounts.get(i);
+                LinearLayout r = row();
+                r.setGravity(Gravity.CENTER_VERTICAL);
+                r.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
+                LinearLayout col = column(0, 0, 0, 0);
+                col.addView(Ui.tv(this, a.label, 15, Theme.text, Ui.MEDIUM));
+                if (a.name != null && !a.name.isEmpty()) {
+                    col.addView(Ui.tv(this, a.name, 11.5f, Theme.text3, Ui.REGULAR), topLp(3));
+                }
+                r.addView(col, new LinearLayout.LayoutParams(0, WRAP, 1f));
+                list.addView(r);
+                if (i < accounts.size() - 1) list.addView(Ui.divider(this));
+            }
+        }
+        c.addView(list, topLp(14));
+
+        boolean xiaomi = false;
+        if (accounts != null) {
+            for (Activate.AccountEntry a : accounts) {
+                if (a.type != null && a.type.toLowerCase().contains("xiaomi")) xiaomi = true;
+            }
+        }
+        String tip = (xiaomi ? "小米账号：先在「设置 → 小米账号」里关掉「查找设备」，再退出账号。\n" : "")
+                + "其他账号去「设置 → 账号」退出。退出后回到这里，会自动继续开启。";
+        c.addView(Ui.tv(this, tip, 11.5f, Theme.text3, Ui.REGULAR), topLp(12));
+
+        final Sheet sheet = new Sheet(this, overlayHost);
+        TextView go = accentButton("去账号设置");
+        go.setOnClickListener(v -> Activate.openAccountsSettings(this));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 52));
+        glp.topMargin = Ui.dp(this, 16);
+        c.addView(go, glp);
+
+        TextView retry = Ui.tv(this, "已退出，重新检测", 14, Theme.accent, Ui.MEDIUM);
+        retry.setGravity(Gravity.CENTER);
+        retry.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 6));
+        retry.setOnClickListener(v -> {
+            sheet.dismiss();
+            runActivation();
+        });
+        c.addView(retry);
+
+        TextView close = Ui.tv(this, "关闭", 13.5f, Theme.text3, Ui.MEDIUM);
+        close.setGravity(Gravity.CENTER);
+        close.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 2));
+        close.setOnClickListener(v -> sheet.dismiss());
+        c.addView(close);
+
+        sheet.show(c);
+        // 能读到最后有哪些账号才自动轮询；读不到时交给用户手动点「重新检测」
+        if (accounts != null && !accounts.isEmpty()) beginReadyPoll(sheet, true);
     }
 
     private void confirmRemoveUser(final Activate.UserEntry u) {
@@ -854,7 +978,7 @@ public class MainActivity extends Activity {
         sheet.show(c);
     }
 
-    private void showActivationResult(boolean ok, String out, boolean accountIssue) {
+    private void showActivationResult(boolean ok, String out) {
         if (ok) {
             try {
                 StrongLock.enforceNow(this);
@@ -867,8 +991,7 @@ public class MainActivity extends Activity {
         c.addView(Ui.tv(this, ok ? "系统锁已开启" : "系统锁没有开启", 22, ok ? Theme.text : Theme.danger, Ui.HEAVY));
         String desc;
         if (ok) desc = "去「限制」页把抖音加进来，它会立刻从系统里消失。";
-        else if (accountIssue) desc = "系统提示设备上还有登录账号。到「设置 → 账号」把账号退掉后再试。";
-        else desc = "常见原因：已有别的系统锁、Shizuku 已停止。可以再点一次开启重试。";
+        else desc = "常见原因：已有别的系统锁、Shizuku 已停止、手机还有分身或账号。点下面再试一次。";
         c.addView(Ui.tv(this, desc, 12.5f, ok ? Theme.text2 : Theme.warn, Ui.REGULAR), topLp(8));
 
         TextView log = Ui.tv(this, out, 11.5f, Theme.text3, Ui.REGULAR);
@@ -991,7 +1114,7 @@ public class MainActivity extends Activity {
             ph.addView(today);
             ph.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
             ph.addView(Ui.tv(this, done + " / " + all.size(), 12.5f,
-                    pending.isEmpty() ? Theme.accent : Theme.warn, Ui.MEDIUM));
+                    pending.isEmpty() ? Theme.accent : Theme.hint, Ui.MEDIUM));
             prog.addView(ph);
 
             float pct = Math.max(0.02f, Math.min(1f, done / (float) Math.max(1, all.size())));
@@ -999,7 +1122,7 @@ public class MainActivity extends Activity {
             bar.setOrientation(LinearLayout.HORIZONTAL);
             bar.setBackground(Ui.round(Theme.card2, 4, this));
             View fill = new View(this);
-            fill.setBackground(Ui.round(pending.isEmpty() ? Theme.accent : Theme.warn, 4, this));
+            fill.setBackground(Ui.round(pending.isEmpty() ? Theme.accent : Theme.hint, 4, this));
             bar.addView(fill, new LinearLayout.LayoutParams(0, MATCH, pct));
             if (pct < 0.999f) bar.addView(new View(this), new LinearLayout.LayoutParams(0, MATCH, 1f - pct));
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 5));
@@ -1396,6 +1519,23 @@ public class MainActivity extends Activity {
             dots.addView(f, flp);
         }
         look.addView(dots);
+        look.addView(Ui.divider(this));
+        LinearLayout colorRow = row();
+        colorRow.setGravity(Gravity.CENTER_VERTICAL);
+        colorRow.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
+        colorRow.setBackground(Ui.rippleOnly(Theme.alpha(Theme.text, 0.06f)));
+        LinearLayout colorCol = column(0, 0, 0, 0);
+        colorCol.addView(Ui.tv(this, "自定义颜色", 15, Theme.text, Ui.MEDIUM));
+        colorCol.addView(Ui.tv(this, "圆环数字 · 事项提示", 11.5f, Theme.text3, Ui.REGULAR), topLp(3));
+        colorRow.addView(colorCol, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        TextView colorSample = Ui.tv(this, "30", 20, Theme.digit, Ui.HEAVY);
+        LinearLayout.LayoutParams cslp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        cslp.rightMargin = Ui.dp(this, 10);
+        colorRow.addView(colorSample, cslp);
+        colorRow.addView(smallPill("调整", Theme.accent, Theme.accentSoft));
+        Fx.press(colorRow);
+        colorRow.setOnClickListener(v -> openColorSheet());
+        look.addView(colorRow);
         addCard(page, look, 0);
 
         // 节奏
@@ -1553,13 +1693,104 @@ public class MainActivity extends Activity {
             page.addView(pause, plp);
         }
 
-        TextView about = Ui.tv(this, "他律 5.1.0 · 无网络权限", 10.5f, Theme.text3, Ui.REGULAR);
+        TextView about = Ui.tv(this, "他律 5.2.0 · 无网络权限", 10.5f, Theme.text3, Ui.REGULAR);
         about.setGravity(Gravity.CENTER);
         about.setLetterSpacing(0.08f);
         page.addView(about, topLp(18));
 
         sv.addView(page);
         return sv;
+    }
+
+    /** 自定义颜色：一个面板里同时调「圆环大数字」和「事项提示文字」，带实时预览。 */
+    private void openColorSheet() {
+        LinearLayout c = column(0, 0, 0, 0);
+        c.addView(Ui.tv(this, "自定义颜色", 22, Theme.text, Ui.HEAVY));
+        c.addView(Ui.tv(this, "点色点即时生效，调的是圆环大数字和事项下面的提示文字。",
+                12.5f, Theme.text2, Ui.REGULAR), topLp(8));
+
+        LinearLayout pv = row();
+        pv.setGravity(Gravity.CENTER_VERTICAL);
+        pv.setBackground(Ui.round(Theme.card2, 20, this));
+        pv.setPadding(Ui.dp(this, 20), Ui.dp(this, 16), Ui.dp(this, 20), Ui.dp(this, 16));
+        colorPreviewNum = Ui.tv(this, "30", 46, Theme.digit, Ui.HEAVY);
+        pv.addView(colorPreviewNum);
+        LinearLayout pcol = column(0, 0, 0, 0);
+        pcol.addView(Ui.tv(this, "今日事项", 13.5f, Theme.text, Ui.MEDIUM));
+        colorPreviewHint = Ui.tv(this, "还差 1 项", 11.5f, Theme.hint, Ui.REGULAR);
+        pcol.addView(colorPreviewHint, topLp(3));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        plp.leftMargin = Ui.dp(this, 18);
+        pv.addView(pcol, plp);
+        c.addView(pv, topLp(16));
+
+        colorDigitFrames = addSwatchSection(c, "圆环数字", true);
+        colorHintFrames = addSwatchSection(c, "提示文字", false);
+
+        final Sheet sheet = new Sheet(this, overlayHost);
+        TextView done = accentButton("完成");
+        done.setOnClickListener(v -> {
+            sheet.dismiss();
+            Theme.load(this);
+            rebuild();
+        });
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 52));
+        dlp.topMargin = Ui.dp(this, 20);
+        c.addView(done, dlp);
+        sheet.show(c);
+    }
+
+    private FrameLayout[] addSwatchSection(LinearLayout parent, String label, final boolean digit) {
+        final int cur = digit ? AppConfig.digitColorIndex(this) : AppConfig.hintColorIndex(this);
+        LinearLayout head = row();
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(Ui.tv(this, label, 13, Theme.text, Ui.MEDIUM));
+        head.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        final TextView name = Ui.tv(this, Theme.SWATCH_NAMES[cur], 11.5f, Theme.text3, Ui.REGULAR);
+        head.addView(name);
+        parent.addView(head, topLp(20));
+
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout strip = row();
+        strip.setGravity(Gravity.CENTER_VERTICAL);
+        strip.setPadding(0, Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 2));
+        final FrameLayout[] frames = new FrameLayout[Theme.SWATCH_NAMES.length];
+        final int fallback = Theme.defaultFor(digit);
+        for (int i = 0; i < frames.length; i++) {
+            final int idx = i;
+            FrameLayout f = new FrameLayout(this);
+            f.setBackground(Ui.circleStroke(idx == cur ? Theme.accentSoft : 0x00000000,
+                    idx == cur ? Theme.accent : 0x00000000, this));
+            View dot = new View(this);
+            dot.setBackground(Ui.circle(Theme.swatch(idx, fallback), this));
+            f.addView(dot, new FrameLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24), Gravity.CENTER));
+            Fx.press(f);
+            f.setOnClickListener(v -> {
+                if (digit) AppConfig.setDigitColorIndex(this, idx);
+                else AppConfig.setHintColorIndex(this, idx);
+                Theme.load(this);
+                paintSwatchFrames(digit ? colorDigitFrames : colorHintFrames, idx);
+                name.setText(Theme.SWATCH_NAMES[idx]);
+                if (colorPreviewNum != null) colorPreviewNum.setTextColor(Theme.digit);
+                if (colorPreviewHint != null) colorPreviewHint.setTextColor(Theme.hint);
+            });
+            strip.addView(f, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
+            frames[i] = f;
+        }
+        hs.addView(strip);
+        parent.addView(hs, topLp(0));
+        return frames;
+    }
+
+    private void paintSwatchFrames(FrameLayout[] frames, int selected) {
+        if (frames == null) return;
+        for (int i = 0; i < frames.length; i++) {
+            boolean sel = i == selected;
+            frames[i].setBackground(Ui.circleStroke(sel ? Theme.accentSoft : 0x00000000,
+                    sel ? Theme.accent : 0x00000000, this));
+        }
     }
 
     private String strictRemainText() {

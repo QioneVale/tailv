@@ -17,11 +17,20 @@ public final class Theme {
     private static final int[] DARK_ACCENT = {0xFFF0894B, 0xFF4FBD8D, 0xFFC69467, 0xFF7C9CE0};
     private static final int[] LIGHT_ACCENT = {0xFFC2561B, 0xFF2F7D5C, 0xFF8B5A33, 0xFF22385C};
 
+    /** 自定义颜色的色板：0 默认、1 纯白、2 主色、3 琥珀、4 橙、5 绿、6 棕、7 藏青、8 墨黑、9 柔灰。 */
+    public static final String[] SWATCH_NAMES = {"默认", "纯白", "主色", "琥珀", "橙", "绿", "棕", "藏青", "墨黑", "柔灰"};
+    private static final int[] SWATCH_DARK =
+            {0, 0xFFFFFFFF, 0, 0xFFE0A458, 0xFFF0894B, 0xFF4FBD8D, 0xFFC69467, 0xFF7C9CE0, 0xFF181818, 0xFF8A8D94};
+    private static final int[] SWATCH_LIGHT =
+            {0, 0xFFFFFFFF, 0, 0xFFB5792B, 0xFFC2561B, 0xFF2F7D5C, 0xFF8B5A33, 0xFF22385C, 0xFF181818, 0xFF8A8D94};
+
     public static boolean dark = true;
     public static int bg, card, card2, stroke, cardStroke, text, text2, text3;
     public static int accent, accentRaw, onAccent, accentSoft, accentEdge;
     public static int danger, dangerSoft, warn, warnSoft;
     public static int navBg;
+    /** 圆环大数字的颜色、事项提示文字的颜色（可在偏好里自定义）。 */
+    public static int digit, hint;
 
     private Theme() {
     }
@@ -69,6 +78,26 @@ public final class Theme {
         accentEdge = mix(accent, bg, dark ? 0.52f : 0.62f);
         dangerSoft = mix(danger, bg, dark ? 0.16f : 0.12f);
         warnSoft = mix(warn, bg, dark ? 0.16f : 0.12f);
+
+        int di = AppConfig.digitColorIndex(c);
+        int hi = AppConfig.hintColorIndex(c);
+        digit = di == 0 ? text : swatch(di, text);
+        hint = hi == 0 ? warn : swatch(hi, warn);
+    }
+
+    /** 色板里第 idx 个颜色；0 = 跟随默认，2 = 跟随主色。 */
+    public static int swatch(int idx, int fallback) {
+        if (idx <= 0) return fallback;
+        if (idx == 2) return accent;
+        int[] t = dark ? SWATCH_DARK : SWATCH_LIGHT;
+        idx = Math.max(0, Math.min(t.length - 1, idx));
+        int v = t[idx];
+        return v == 0 ? fallback : v;
+    }
+
+    /** 数字 / 提示文字未自定义时用的默认色（给色板里的「默认」色点显示）。 */
+    public static int defaultFor(boolean forDigit) {
+        return forDigit ? text : warn;
     }
 
     /** 把 fg 按 (1-a) 与 bg 按 a 混色。 */

@@ -147,6 +147,83 @@ public final class Activate {
     public static boolean accountError(String out) {
         if (out == null) return false;
         String s = out.toLowerCase();
-        return s.contains("accounts") || s.contains("account");
+        return s.contains("accounts on the device") || s.contains("accounts_not_empty")
+                || s.contains("incompatible accounts") || s.contains("already some accounts");
+    }
+
+    /** 设备上的一个登录账号（小米账号 / Google 账号 等）。 */
+    public static final class AccountEntry {
+        public String name;
+        public String type;
+        public String label;
+    }
+
+    /**
+     * 列出设备上所有登录账号。安卓规定：设备所有者只能在「没有任何账号」的手机上开启，
+     * 所以账号是继多用户之后第二个拦路虎。通过 shell 的 dumpsys account 读取。
+     */
+    public static List<AccountEntry> listAccounts() {
+        List<AccountEntry> out = new ArrayList<>();
+        String raw = runShell("dumpsys account 2>&1 | grep -F 'Account {'");
+        Matcher m = Pattern.compile("Account \\{name=([^,]*), type=([^,}]+)\\}").matcher(raw);
+        while (m.find()) {
+            try {
+                AccountEntry e = new AccountEntry();
+                e.name = m.group(1).trim();
+                e.type = m.group(2).trim();
+                e.label = accountLabel(e.type);
+                out.add(e);
+            } catch (Throwable ignored) {
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 设备上登录账号的个数。0 = 已经没有账号；-1 = 没读到（Shizuku 断了之类），
+     * 所以轮询只有在明确读到 0 的时候才继续往下走。
+     */
+    public static int countAccounts() {
+        String raw = runShell("dumpsys account 2>&1 | grep -c -F 'Account {'");
+        try {
+            return Integer.parseInt(raw.trim());
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    private static String accountLabel(String type) {
+        String t = type == null ? "" : type.toLowerCase();
+        if (t.contains("xiaomi") || t.contains("miui")) return "小米账号";
+        if (t.contains("google")) return "Google 账号";
+        if (t.contains("tencent")) return "QQ 账号";
+        if (t.contains("weibo") || t.contains("sina")) return "微博";
+        if (t.contains("dingtalk")) return "钉钉";
+        if (t.contains("exchange") || t.contains("eas")) return "邮箱账号";
+        if (t.contains("netease") || t.contains("163")) return "网易邮箱";
+        if (t.contains("huawei") || t.contains("honor")) return "华为账号";
+        if (t.contains("heytap") || t.contains("oppo")) return "OPPO 账号";
+        if (t.contains("vivo")) return "vivo 账号";
+        if (t.contains("samsung")) return "三星账号";
+        if (t.contains("microsoft")) return "微软账号";
+        if (t.contains("facebook") || t.contains("meta")) return "Facebook";
+        return "登录账号";
+    }
+
+    /** 打开系统的「账号」设置页。 */
+    public static void openAccountsSettings(Context c) {
+        try {
+            Intent i = new Intent("android.settings.SYNC_SETTINGS");
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+            return;
+        } catch (Throwable ignored) {
+        }
+        try {
+            Intent i = new Intent(android.provider.Settings.ACTION_SETTINGS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+        } catch (Throwable ignored) {
+        }
     }
 }

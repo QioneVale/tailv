@@ -103,7 +103,7 @@ public class PulseRingView extends View {
         float breathe = 0.5f + 0.5f * (float) Math.sin(t * 1.15f);
 
         pTop.setColor(Theme.text2);
-        pValue.setColor(Theme.text);
+        pValue.setColor(Theme.digit);
         pBottom.setColor(Theme.text2);
 
         // 光环底雾（shader 缓存，只靠 alpha 呼吸）
