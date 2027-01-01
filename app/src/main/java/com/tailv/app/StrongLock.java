@@ -181,10 +181,12 @@ public final class StrongLock {
         long rem = revealRemainMs(c);
         boolean alive = !rp.isEmpty() && rem > 0 && blocked.contains(rp)
                 && !AppConfig.forcedGateActive(c);
+        java.util.List<String> targets = new java.util.ArrayList<>();
         for (String pkg : blocked) {
             if (alive && pkg.equals(rp)) continue;
-            ShizukuLock.applyBlocking(pkg, true);
+            targets.add(pkg);
         }
+        ShizukuLock.disableAllBlocking(targets);
     }
 
     // ------------------------------------------------------------ 领取 / 收回

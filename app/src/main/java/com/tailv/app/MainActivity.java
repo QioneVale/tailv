@@ -1729,7 +1729,7 @@ public class MainActivity extends Activity {
             page.addView(pause, plp);
         }
 
-        TextView about = Ui.tv(this, "他律 5.5.0 · 无网络权限", 10.5f, Theme.text3, Ui.REGULAR);
+        TextView about = Ui.tv(this, "他律 5.5.1 · 无网络权限", 10.5f, Theme.text3, Ui.REGULAR);
         about.setGravity(Gravity.CENTER);
         about.setLetterSpacing(0.08f);
         page.addView(about, topLp(18));

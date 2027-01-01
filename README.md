@@ -45,7 +45,7 @@ AIGC:
 
 **最新版 APK**：<https://github.com/QioneVale/tailv/releases/latest>
 
-- 文件名 `tailv-5.5.0.apk`，最低 Android 8.0（API 26），目标 API 34。
+- 文件名 `tailv-5.5.1.apk`，最低 Android 8.0（API 26），目标 API 34。
 - 安装时系统会提示「未知来源应用」，允许即可。
 - 每次发版都会用仓库里那把公开的自签名密钥签名（见下方[签名](#签名)），升级不需要卸载重装；换签名才需要。
 
@@ -183,7 +183,7 @@ AIGC:
 # 没装 SDK 也行，脚本会自动下载命令行工具和最小 SDK 到 .toolchain/
 export JAVA_HOME=/path/to/jdk17
 export ANDROID_HOME=/path/to/android-sdk
-./build.sh          # 产物：dist/tailv-5.5.0.apk
+./build.sh          # 产物：dist/tailv-5.5.1.apk
 ```
 
 `app/libs/` 里放了 Shizuku SDK 的四个 jar（api / aidl / shared / provider，MIT 协议，来自 Maven Central，13.1.5），只用于「一次性开启系统锁」这一步。

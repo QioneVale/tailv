@@ -137,6 +137,37 @@ public final class ShizukuLock {
         return out;
     }
 
+    /**
+     * 一次性同步禁用并强制停止多个应用（到点收回广播里用，只跑一次 shell，避免超时）。
+     */
+    public static void disableAllBlocking(java.util.List<String> pkgs) {
+        if (pkgs == null || pkgs.isEmpty()) return;
+        if (!usable()) {
+            noteProblem("Shizuku 未运行，系统锁暂时失效");
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        java.util.List<String> ok = new java.util.ArrayList<>();
+        for (String p : pkgs) {
+            if (p == null || !p.matches("[A-Za-z0-9_.]+")) continue;
+            mark(p, true);
+            ok.add(p);
+            sb.append("pm disable-user --user 0 ").append(p)
+                    .append(" 2>&1; am force-stop ").append(p).append(" 2>&1; ");
+        }
+        if (ok.isEmpty()) return;
+        String out = runWithTimeout(sb.toString());
+        if (failed(out)) {
+            noteProblem("系统锁执行失败：" + oneLine(out));
+            for (String p : ok) {
+                mark(p, false);
+                StrongLock.invalidate(p);
+            }
+        } else {
+            noteOk();
+        }
+    }
+
     /** 立刻强制停止（到点收回时用，即使已经处于禁用状态也确保进程被杀）。 */
     public static void forceStop(final String pkg) {
         if (pkg == null || !pkg.matches("[A-Za-z0-9_.]+")) return;
