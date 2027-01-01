@@ -74,18 +74,36 @@ public final class Theme {
             navBg = 0xFFFFFFFF;
         }
         cardStroke = mix(stroke, card, dark ? 0.55f : 0.45f);
-        accent = accentRaw;
+        // 极端主色（深色模式选墨黑 / 浅色模式选纯白）和底色几乎一样，文字和图标会看不见：
+        // 这种时候把「线条 / 文字用的主色」换成正文色，圆环和按钮仍按亮度自动配对比色。
+        float rawLum = luminance(accentRaw);
+        if ((dark && rawLum < 0.22f) || (!dark && rawLum > 0.78f)) {
+            accent = text;
+        } else {
+            accent = accentRaw;
+        }
         // 按亮度自动选按钮上的文字色：白 / 琥珀 / 墨黑这些极端色也不会看不清
-        onAccent = luminance(accentRaw) > 0.46 ? 0xFF181818 : 0xFFFFFFFF;
-        accentSoft = mix(accent, bg, dark ? 0.16f : 0.12f);
+        onAccent = luminance(accent) > 0.46f ? 0xFF181818 : 0xFFFFFFFF;
+        accentSoft = mix(bg, accent, dark ? 0.16f : 0.12f); // 淡淡一层底色（主色占 16%），不是 84% 主色
         accentEdge = mix(accent, bg, dark ? 0.52f : 0.62f);
-        dangerSoft = mix(danger, bg, dark ? 0.16f : 0.12f);
-        warnSoft = mix(warn, bg, dark ? 0.16f : 0.12f);
+        dangerSoft = mix(bg, danger, dark ? 0.16f : 0.12f);
+        warnSoft = mix(bg, warn, dark ? 0.16f : 0.12f);
 
         int di = AppConfig.digitColorIndex(c);
         int hi = AppConfig.hintColorIndex(c);
-        digit = di == 0 ? text : swatch(di, text);
+        // 「默认」数字色：正常主色用正文色；主色特别亮（纯白环）用墨黑，特别暗（墨黑环）用近白
+        float al = luminance(accent);
+        int digitDefault = al > 0.80f ? 0xFF181818 : (al < 0.20f ? 0xFFF3F1EC : text);
+        digit = di == 0 ? digitDefault : swatch(di, digitDefault);
         hint = hi == 0 ? warn : swatch(hi, warn);
+        // 自定义颜色和圆环 / 卡片太接近时（比如纯白主色 + 纯白数字、白色提示字配白卡片）
+        // 自动换成看得清的那个，避免选了之后直接“消失”
+        if (Math.abs(luminance(digit) - luminance(accent)) < 0.12f) {
+            digit = luminance(accent) > 0.5f ? 0xFF181818 : 0xFFF3F1EC;
+        }
+        if (Math.abs(luminance(hint) - luminance(card)) < 0.12f) {
+            hint = luminance(card) > 0.5f ? warn : 0xFFF3F1EC;
+        }
     }
 
     /** 色板里第 idx 个颜色；0 = 跟随默认，2 = 跟随主色。 */
@@ -100,7 +118,7 @@ public final class Theme {
 
     /** 数字 / 提示文字未自定义时用的默认色（给色板里的「默认」色点显示）。 */
     public static int defaultFor(boolean forDigit) {
-        return forDigit ? text : warn;
+        return forDigit ? digit : warn;
     }
 
     /** 颜色相对亮度（0 黑 ~ 1 白）。 */

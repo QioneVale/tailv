@@ -102,9 +102,11 @@ public class PulseRingView extends View {
         float t = (SystemClock.uptimeMillis() - t0) / 1000f;
         float breathe = 0.5f + 0.5f * (float) Math.sin(t * 1.15f);
 
-        pTop.setColor(Theme.text2);
+        // 小标签跟着圆环亮度选对比色（亮环用深字、暗环用白字），不再固定灰色导致看不清
+        int labelColor = Theme.luminance(color) > 0.32f ? 0xCC181818 : 0xE6FFFFFF;
+        pTop.setColor(labelColor);
         pValue.setColor(Theme.digit);
-        pBottom.setColor(Theme.text2);
+        pBottom.setColor(labelColor);
 
         // 光环底雾（shader 缓存，只靠 alpha 呼吸）
         float haloR = r + Ui.dp(getContext(), 26);

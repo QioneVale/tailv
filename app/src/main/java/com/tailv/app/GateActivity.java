@@ -137,6 +137,16 @@ public class GateActivity extends Activity {
         }
     }
 
+    /** 全屏拦截页里返回键 = 点「算了」：退出页面、不放行，也不继续倒计时。 */
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (event.getKeyCode() == android.view.KeyEvent.KEYCODE_BACK) {
+            if (event.getAction() == android.view.KeyEvent.ACTION_UP) finish();
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     @Override
     protected void onDestroy() {
         if (overlay != null) {

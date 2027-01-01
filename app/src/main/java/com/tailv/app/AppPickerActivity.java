@@ -72,12 +72,12 @@ public class AppPickerActivity extends Activity {
 
     private void loadApps() {
         all.clear();
+        Set<String> seen = new HashSet<>();
         try {
             PackageManager pm = getPackageManager();
             Intent main = new Intent(Intent.ACTION_MAIN);
             main.addCategory(Intent.CATEGORY_LAUNCHER);
             List<ResolveInfo> ris = pm.queryIntentActivities(main, 0);
-            Set<String> seen = new HashSet<>();
             for (ResolveInfo ri : ris) {
                 if (ri.activityInfo == null) continue;
                 String pkg = ri.activityInfo.packageName;
@@ -92,6 +92,30 @@ public class AppPickerActivity extends Activity {
                     it.icon = null;
                 }
                 all.add(it);
+            }
+        } catch (Exception ignored) {
+        }
+        // 被限制的应用处于「禁用」状态，queryIntentActivities 查不到；手动补进列表，
+        // 否则重新进来搜索会提示「没有找到这个应用」，也看不到自己限制过哪些
+        try {
+            PackageManager pm = getPackageManager();
+            for (String pkg : AppConfig.blocked(this)) {
+                if (pkg == null || seen.contains(pkg) || pkg.equals(getPackageName())) continue;
+                try {
+                    android.content.pm.ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+                    Item it = new Item();
+                    it.pkg = pkg;
+                    CharSequence lab = pm.getApplicationLabel(ai);
+                    it.label = lab == null ? pkg : lab.toString();
+                    try {
+                        it.icon = pm.getApplicationIcon(ai);
+                    } catch (Exception e) {
+                        it.icon = null;
+                    }
+                    all.add(it);
+                    seen.add(pkg);
+                } catch (Exception ignored) {
+                }
             }
         } catch (Exception ignored) {
         }
@@ -190,13 +214,9 @@ public class AppPickerActivity extends Activity {
 
         setContentView(root);
         refreshFilter("");
-        search.postDelayed(() -> {
-            try {
-                search.requestFocus();
-                getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
-            } catch (Exception ignored) {
-            }
-        }, 200);
+        // 进入时不要自动弹出键盘（会遮住半个列表）；点搜索框再搜
+        search.clearFocus();
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
     }
 
     private void refreshFilter(String q) {

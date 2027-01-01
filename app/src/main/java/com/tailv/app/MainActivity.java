@@ -24,7 +24,9 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.view.animation.OvershootInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -61,6 +63,8 @@ public class MainActivity extends Activity {
     private final ImageView[] navIcon = new ImageView[4];
 
     private int tab = TAB_HOME;
+    /** 记住当前页签，recreate（切深色 / 换主色）后还留在原页，不会跳回首页。 */
+    private static int lastTab = TAB_HOME;
     private boolean strictAtBuild = false;
 
     private PulseRingView homeRing;
@@ -113,7 +117,7 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {
         }
         buildShell();
-        int startTab = TAB_HOME;
+        int startTab = savedInstanceState != null ? lastTab : TAB_HOME;
         try {
             int want = getIntent() == null ? -1 : getIntent().getIntExtra(EXTRA_TAB, -1);
             if (want >= 0 && want <= TAB_SETTINGS) startTab = want;
@@ -168,6 +172,42 @@ public class MainActivity extends Activity {
     protected void onPause() {
         handler.removeCallbacks(ticker);
         super.onPause();
+    }
+
+    @Override
+    public void onBackPressed() {
+        // 顺序：键盘开着先收键盘 → 再关底部面板 → 都没有才退出页面
+        if (hideKeyboardFirst()) return;
+        if (Sheet.dismissTop(overlayHost)) return;
+        super.onBackPressed();
+    }
+
+    /** 键盘正在显示时先收起来，避免按返回把整个面板和输入一起关掉。 */
+    private boolean hideKeyboardFirst() {
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                WindowInsets wi = getWindow().getDecorView().getRootWindowInsets();
+                if (wi != null && wi.isVisible(WindowInsets.Type.ime())) {
+                    InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                    if (imm != null) {
+                        imm.hideSoftInputFromWindow(getWindow().getDecorView().getWindowToken(), 0);
+                    }
+                    return true;
+                }
+                return false;
+            }
+            View f = getCurrentFocus();
+            if (f instanceof EditText) {
+                InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (imm != null) {
+                    imm.hideSoftInputFromWindow(f.getWindowToken(), 0);
+                    f.clearFocus();
+                }
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     @Override
@@ -266,6 +306,7 @@ public class MainActivity extends Activity {
 
     private void showTab(int t) {
         tab = t;
+        lastTab = t;
         homeRing = null;
         homePill = null;
         homePillText = null;
@@ -1224,6 +1265,8 @@ public class MainActivity extends Activity {
         r.addView(del);
 
         Fx.press(box);
+        // 圈圈被 Fx.press 设成了 clickable，会把点击吞掉；转交给整行，保证点圈也能完成
+        box.setOnClickListener(v -> r.performClick());
         r.setOnClickListener(v -> {
             if (strict) {
                 toast("锁定期内不可更改");
@@ -1302,7 +1345,9 @@ public class MainActivity extends Activity {
         input.postDelayed(() -> {
             try {
                 input.requestFocus();
-                getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+                // 只设 SOFT_INPUT_STATE 在 Android 13 上经常不弹键盘，显式调起输入法
+                InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
             } catch (Exception ignored) {
             }
         }, 260);
@@ -1550,7 +1595,8 @@ public class MainActivity extends Activity {
                 AppConfig.setAccentIndex(this, idx);
                 recreate();
             });
-            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 40));
+            // 权重平分宽度：窄屏（360dp 及以下）8 个色点也不会被卡片裁掉
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1f);
             dots.addView(f, flp);
         }
         look.addView(dots);
@@ -1729,7 +1775,7 @@ public class MainActivity extends Activity {
             page.addView(pause, plp);
         }
 
-        TextView about = Ui.tv(this, "他律 5.5.1 · 无网络权限", 10.5f, Theme.text3, Ui.REGULAR);
+        TextView about = Ui.tv(this, "他律 5.6.0 · 无网络权限", 10.5f, Theme.text3, Ui.REGULAR);
         about.setGravity(Gravity.CENTER);
         about.setLetterSpacing(0.08f);
         page.addView(about, topLp(18));
@@ -1920,7 +1966,9 @@ public class MainActivity extends Activity {
         input.postDelayed(() -> {
             try {
                 input.requestFocus();
-                getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+                // 只设 SOFT_INPUT_STATE 在 Android 13 上经常不弹键盘，显式调起输入法
+                InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
             } catch (Exception ignored) {
             }
         }, 260);

@@ -60,6 +60,7 @@ public final class Sheet {
 
         FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM);
         wrap.addView(panel, plp);
+        wrap.setTag(this);
         host.addView(wrap, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         wrap.setAlpha(0f);
@@ -72,6 +73,24 @@ public final class Sheet {
 
     public boolean isShowing() {
         return !dismissed && wrap != null;
+    }
+
+    /**
+     * 给返回键用：关掉最上面那层面板并返回 true；没有面板时返回 false（交给系统正常退出）。
+     */
+    public static boolean dismissTop(FrameLayout host) {
+        if (host == null) return false;
+        for (int i = host.getChildCount() - 1; i >= 0; i--) {
+            Object tag = host.getChildAt(i).getTag();
+            if (tag instanceof Sheet) {
+                Sheet s = (Sheet) tag;
+                if (!s.dismissed) {
+                    s.dismiss();
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public void dismiss() {
