@@ -94,6 +94,10 @@ public class MainActivity extends Activity {
     private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
+            try {
+                UsageTracker.tick(MainActivity.this, "");
+            } catch (Throwable ignored) {
+            }
             if (tab == TAB_HOME) {
                 boolean unlocked = StrongLock.revealRemainMs(MainActivity.this) > 0;
                 if (unlocked != revealAtBuild) showTab(TAB_HOME);
@@ -152,6 +156,11 @@ public class MainActivity extends Activity {
         }
         try {
             StrongLock.enforceNow(this);
+        } catch (Throwable ignored) {
+        }
+        try {
+            UsageTracker.tick(this, "");
+            UsageTracker.reconcileAsync(this);
         } catch (Throwable ignored) {
         }
         showTab(tab);
@@ -437,14 +446,14 @@ public class MainActivity extends Activity {
         if (AppConfig.hardBlocked(this)) {
             homeRing.setData("今日封锁", "—", "明日重置", 1f, Theme.danger);
         } else {
-            long used = AppConfig.totalUsedMs(this, AppConfig.today());
+            long usedMs = AppConfig.totalUsedMs(this, AppConfig.today());
             long budgetMs = AppConfig.dailyMin(this) * 60000L;
-            long remain = AppConfig.globalRemainMs(this);
-            boolean over = used >= budgetMs && used > 0;
-            float p = budgetMs <= 0 ? 0f : Math.min(1f, used / (float) budgetMs);
-            long remMin = (Math.max(0L, remain) + 59999L) / 60000L;
+            int usedMin = AppConfig.usedMinutes(this);
+            int remainMin = Math.max(0, AppConfig.dailyMin(this) - usedMin);
+            boolean over = remainMin <= 0;
+            float p = budgetMs <= 0 ? 0f : Math.min(1f, usedMs / (float) budgetMs);
             homeRing.setData(over ? "今日已尽" : "今日余量",
-                    String.valueOf(remMin), over ? "明日重置" : "分钟", p, over ? Theme.danger : Theme.accent);
+                    String.valueOf(remainMin), over ? "明日重置" : "分钟", p, over ? Theme.danger : Theme.accent);
         }
         applyStatusPill();
     }
@@ -491,7 +500,7 @@ public class MainActivity extends Activity {
             s = "今日封锁";
             fg = Theme.accent;
             bg = Theme.accentSoft;
-        } else if (AppConfig.globalRemainMs(this) <= 0) {
+        } else if (AppConfig.remainMinutes(this) <= 0) {
             s = "今日已尽";
             fg = Theme.danger;
             bg = Theme.dangerSoft;
@@ -678,8 +687,10 @@ public class MainActivity extends Activity {
         h.setLetterSpacing(0.1f);
         head.addView(h);
         head.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        head.addView(Ui.tv(this, "今日 " + Ui.fmtShort(AppConfig.totalUsedMs(this, AppConfig.today())),
-                11.5f, Theme.text3, Ui.MEDIUM));
+        String usedLabel = AppConfig.hardBlocked(this)
+                ? "今日封锁"
+                : "已用 " + AppConfig.usedMinutes(this) + " 分 · 剩 " + AppConfig.remainMinutes(this) + " 分";
+        head.addView(Ui.tv(this, usedLabel, 11.5f, Theme.text3, Ui.MEDIUM));
         c.addView(head);
 
         long[] week = new long[7];

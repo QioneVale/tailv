@@ -39,34 +39,33 @@ public final class Foreground {
         }
     }
 
-    /** 最近一个切到前台（ACTIVITY_RESUMED）的包名；读不到时返回空串。 */
+    /** 当前在前台的包名；读不到（或已回到桌面且无新事件）时返回空串。 */
     public static String currentPackage(Context c) {
         if (c == null || !hasUsageAccess(c)) return "";
         try {
             UsageStatsManager usm = (UsageStatsManager) c.getSystemService(Context.USAGE_STATS_SERVICE);
             if (usm == null) return "";
             long now = System.currentTimeMillis();
-            UsageEvents ev = usm.queryEvents(now - 60000L, now);
+            // 回看 30 分钟：一直停在一个 App 里时，它的「切到前台」事件可能已经过去很久
+            UsageEvents ev = usm.queryEvents(now - 30L * 60000L, now);
             if (ev == null) return "";
             UsageEvents.Event e = new UsageEvents.Event();
-            String last = "";
-            long lastTs = 0L;
+            String cur = "";
             while (ev.hasNextEvent()) {
                 ev.getNextEvent(e);
                 int type = e.getEventType();
+                String p = e.getPackageName();
                 // MOVE_TO_FOREGROUND 与 API 29 的 ACTIVITY_RESUMED 是同一个值（1）
                 if (type == UsageEvents.Event.MOVE_TO_FOREGROUND) {
-                    long ts = e.getTimeStamp();
-                    if (ts >= lastTs) {
-                        String p = e.getPackageName();
-                        if (p != null && !p.isEmpty()) {
-                            lastTs = ts;
-                            last = p;
-                        }
-                    }
+                    if (p != null && !p.isEmpty()) cur = p;
+                } else if (type == UsageEvents.Event.MOVE_TO_BACKGROUND) {
+                    if (p != null && p.equals(cur)) cur = "";
+                } else if (type == UsageEvents.Event.SCREEN_NON_INTERACTIVE
+                        || type == UsageEvents.Event.KEYGUARD_SHOWN) {
+                    cur = "";
                 }
             }
-            return last;
+            return cur;
         } catch (Exception e) {
             return "";
         }

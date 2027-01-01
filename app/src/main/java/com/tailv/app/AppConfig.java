@@ -398,6 +398,21 @@ public final class AppConfig {
         sp(c).edit().putInt("hint_color", clamp(v, 0, Theme.SWATCH_NAMES.length - 1)).apply();
     }
 
+    // ------------------------------------------------------------ 到点收回重试
+
+    /** 到点收回失败（Shizuku 暂时不在等）已重试的次数，用于退避。 */
+    public static int relockAttempts(Context c) {
+        return clamp(sp(c).getInt("relock_attempts", 0), 0, 20);
+    }
+
+    public static void setRelockAttempts(Context c, int v) {
+        sp(c).edit().putInt("relock_attempts", clamp(v, 0, 20)).apply();
+    }
+
+    public static void resetRelockAttempts(Context c) {
+        if (sp(c).contains("relock_attempts")) sp(c).edit().remove("relock_attempts").apply();
+    }
+
     // ------------------------------------------------------------ 严格模式
 
     public static boolean isStrictLocked(Context c) {
@@ -447,6 +462,23 @@ public final class AppConfig {
         return Math.max(0L, Math.min(globalRemainMs(c), appRemainMs(c, pkg)));
     }
 
+    /** 今日已用分钟数（不足 1 分钟按 1 分钟计）。 */
+    public static int usedMinutes(Context c) {
+        long u = totalUsedMs(c, today());
+        if (u <= 0) return 0;
+        return (int) Math.min(100000L, (u + 59999L) / 60000L);
+    }
+
+    /** 今日剩余分钟数。和 {@link #usedMinutes} 互补：已用 + 剩余 = 每日时长。 */
+    public static int remainMinutes(Context c) {
+        return Math.max(0, dailyMin(c) - usedMinutes(c));
+    }
+
+    /** 该 App 今天还能看的整分钟数（向下取整，和首页剩余分钟一致）。 */
+    public static int quotaMinutes(Context c, String pkg) {
+        return (int) (quotaMs(c, pkg) / 60000L);
+    }
+
     /** 本次最多能领取多久：开了强制休息时再和单次上限取最小；关掉后直接给完剩余额度。 */
     public static long grantableMs(Context c, String pkg) {
         long quota = quotaMs(c, pkg);
@@ -483,6 +515,22 @@ public final class AppConfig {
     public static long getUsageMs(Context c, String day, String pkg) {
         Long v = getUsage(c, day).get(pkg);
         return v == null ? 0L : v;
+    }
+
+    /** 直接改写某个 App 今天的已用时长（用系统使用事件核对的准确值）。 */
+    public static void setUsageMs(Context c, String pkg, long ms) {
+        if (pkg == null || pkg.isEmpty()) return;
+        SharedPreferences p = sp(c);
+        String key = "usage_" + today();
+        Map<String, Long> m = parse(p.getString(key, ""));
+        boolean changed;
+        if (ms <= 0L) {
+            changed = m.remove(pkg) != null;
+        } else {
+            Long old = m.put(pkg, ms);
+            changed = old == null || old != ms;
+        }
+        if (changed) p.edit().putString(key, format(m)).apply();
     }
 
     public static void addUsageMs(Context c, String pkg, long delta) {

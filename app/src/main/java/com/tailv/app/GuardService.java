@@ -30,9 +30,21 @@ import android.widget.Toast;
 public class GuardService extends AccessibilityService {
 
     public static volatile boolean running = false;
+    private static volatile String lastForeground = "";
+    private static volatile boolean overlayVisible = false;
 
     public static boolean isRunning() {
         return running;
+    }
+
+    /** 最近一次看到的前台包名（给用量统计用）。 */
+    public static String foreground() {
+        return lastForeground;
+    }
+
+    /** 他律自己的拦截面板是不是正盖在屏幕上（这时候前台判断不准，不要用来计时）。 */
+    public static boolean overlayShowing() {
+        return overlayVisible;
     }
 
     private static final long TICK_MS = 1000L;
@@ -56,10 +68,6 @@ public class GuardService extends AccessibilityService {
     /** 强制休息截止时间（elapsedRealtime），0 = 没有在休息。 */
     private long restUntil;
 
-    /** 计时累加器：只有「在看被锁 App」时才累加。 */
-    private String accPkg;
-    private long accMs;
-    private long lastTick;
     private long quietUntil;
 
     // ------------------------------------------------------------ 面板回调
@@ -149,7 +157,6 @@ public class GuardService extends AccessibilityService {
         handler = new Handler(Looper.getMainLooper());
         wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         power = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        lastTick = SystemClock.elapsedRealtime();
     }
 
     @Override
@@ -157,7 +164,6 @@ public class GuardService extends AccessibilityService {
         super.onServiceConnected();
         running = true;
         AppConfig.setSetupDone(this, true);
-        lastTick = SystemClock.elapsedRealtime();
         if (Policy.active(this)) StrongLock.enforceNow(this);
         if (handler != null) {
             handler.removeCallbacks(ticker);
@@ -196,6 +202,7 @@ public class GuardService extends AccessibilityService {
                         flushUsage();
                     }
                     foregroundPkg = pkg;
+                    lastForeground = pkg;
                 }
             }
             return;
@@ -229,6 +236,7 @@ public class GuardService extends AccessibilityService {
 
     private void stopGuard() {
         running = false;
+        lastForeground = "";
         if (handler != null) handler.removeCallbacks(ticker);
         flushUsage();
         hidePanel();
@@ -253,6 +261,7 @@ public class GuardService extends AccessibilityService {
         if (changed) {
             flushUsage();
             foregroundPkg = pkg;
+            lastForeground = pkg;
         }
 
         // 系统锁健康时封锁在系统层完成，这里不再做「打开再拦」的判定；
@@ -272,6 +281,13 @@ public class GuardService extends AccessibilityService {
     private void handleBlocked(String pkg) {
         long now = SystemClock.elapsedRealtime();
         boolean restOn = AppConfig.restEnabled(this);
+
+        // 系统锁正在放行这个 App 的窗口内（Shizuku 只是短暂掉线）：不算绕过，别弹拦截
+        String rp = StrongLock.revealPkg(this);
+        if (pkg.equals(rp) && StrongLock.revealRemainMs(this) > 0
+                && !AppConfig.forcedGateActive(this)) {
+            return;
+        }
 
         // 1) 今日额度用完 / 设置为完全封锁 → 今天到此为止
         if (AppConfig.quotaMs(this, pkg) < 60000L) {
@@ -387,9 +403,6 @@ public class GuardService extends AccessibilityService {
         sessionPkg = pkg;
         sessionEnd = AppConfig.restEnabled(this) ? now + g : now + AppConfig.msUntilMidnight();
         restUntil = 0;
-        accPkg = null;
-        accMs = 0;
-        lastTick = now;
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null && panel != null) imm.hideSoftInputFromWindow(panel.getWindowToken(), 0);
 
@@ -403,18 +416,18 @@ public class GuardService extends AccessibilityService {
     private void tick() {
         if (!running) return;
         long now = SystemClock.elapsedRealtime();
-        long delta = Math.max(0L, now - lastTick);
-        lastTick = now;
+
+        // 统一计时：只有受限应用真的在前台才累计（系统锁 / 无障碍共用同一份用量）
+        UsageTracker.tick(this, panel == null ? foregroundPkg : "");
 
         if (!AppConfig.guardOn(this)) {
             if (panel != null) hidePanel();
             sessionPkg = null;
             sessionEnd = 0;
-            flushUsage();
             return;
         }
 
-        // 系统锁健康：每秒对齐一次系统里的隐藏状态（解锁窗口到点自动收回）
+        // 系统锁健康：每秒对齐一次系统里的禁用状态（解锁窗口到点自动收回）
         if (StrongLock.lockHealthy(this)) {
             if (panel != null) hidePanel();
             StrongLock.enforceNow(this);
@@ -424,7 +437,6 @@ public class GuardService extends AccessibilityService {
         // 锁屏：暂停计费，收起面板；会话按绝对时间继续走（回来还剩多少算多少）
         if (power != null && !power.isInteractive()) {
             if (panel != null) hidePanel();
-            flushUsage();
             return;
         }
 
@@ -445,7 +457,6 @@ public class GuardService extends AccessibilityService {
         // 强制模式在观看中途被打开 / 任务被取消勾选 → 立刻收回会话
         if (sessionPkg != null && AppConfig.forcedGateActive(this)) {
             String pkg = sessionPkg;
-            flushUsage();
             sessionPkg = null;
             sessionEnd = 0;
             showGate(pkg);
@@ -455,34 +466,22 @@ public class GuardService extends AccessibilityService {
         boolean inFront = sessionPkg != null && sessionPkg.equals(foregroundPkg) && isBlocked(foregroundPkg);
         boolean watching = inFront && now < sessionEnd;
 
-        // 1) 只在真的看着被锁的 App 时计费
-        if (watching) {
-            if (accPkg == null || !accPkg.equals(sessionPkg)) {
-                flushUsage();
-                accPkg = sessionPkg;
-                accMs = 0;
-            }
-            accMs += delta;
-            if (accMs >= 4000L) flushUsage();
-        }
-
-        // 2) 额度刚好用完 → 立刻「今天到此为止」（把 App 切走，停止声音）
-        if (watching && AppConfig.quotaMs(this, sessionPkg) < 60000L) {
+        // 1) 额度刚好用完 → 立刻「今天到此为止」（把 App 切走，停止声音）
+        if (watching && AppConfig.quotaMs(this, sessionPkg) <= 0L) {
             String pkg = sessionPkg;
-            flushUsage();
             sessionPkg = null;
             sessionEnd = 0;
             showBudget(pkg);
             return;
         }
 
-        // 3) 开了强制休息、单次到点 → 强制休息
+        // 2) 开了强制休息、单次到点 → 强制休息
         if (inFront && now >= sessionEnd && AppConfig.restEnabled(this)) {
             beginRest(sessionPkg, now);
             return;
         }
 
-        // 4) 兜底：如果前台还是被锁的 App、却没有有效会话（比如刚跨过 0 点、或者浮层被关掉了），
+        // 3) 兜底：如果前台还是被锁的 App、却没有有效会话（比如刚跨过 0 点、或者浮层被关掉了），
         //    重新判定一次：该放行放行，该闯关闯关。
         if (now >= quietUntil && isBlocked(foregroundPkg)) {
             boolean active = sessionPkg != null && sessionPkg.equals(foregroundPkg) && now < sessionEnd;
@@ -515,6 +514,7 @@ public class GuardService extends AccessibilityService {
         try {
             wm.addView(p, lp);
             panel = p;
+            overlayVisible = true;
             return true;
         } catch (Exception e) {
             panel = null;
@@ -535,6 +535,7 @@ public class GuardService extends AccessibilityService {
             }
             panel = null;
         }
+        overlayVisible = false;
         panelPkg = null;
     }
 
@@ -578,11 +579,7 @@ public class GuardService extends AccessibilityService {
     }
 
     private void flushUsage() {
-        if (accMs > 0 && accPkg != null) {
-            AppConfig.addUsageMs(this, accPkg, accMs);
-        }
-        accMs = 0;
-        accPkg = null;
+        UsageTracker.tick(this, panel == null ? foregroundPkg : "");
     }
 
     private void toast(String msg) {

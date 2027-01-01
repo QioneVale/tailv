@@ -71,7 +71,7 @@ public class BarView extends View {
                 rect.set(cx - barW / 2f, top, cx + barW / 2f, baseY);
                 canvas.drawRoundRect(rect, radius, radius, i == todayIndex ? todayBar : bar);
 
-                long mins = Math.round(values[i] / 60000.0);
+                long mins = (values[i] + 59999L) / 60000L; // 与首页「已用」一致：不足 1 分钟按 1 分钟计
                 if (mins > 0) {
                     canvas.drawText(String.valueOf(mins), cx, top - Ui.dp(getContext(), 6), valueText);
                 }

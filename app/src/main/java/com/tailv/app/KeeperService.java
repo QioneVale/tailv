@@ -302,6 +302,11 @@ public class KeeperService extends Service implements LockOverlay.Listener {
     // ------------------------------------------------------------ 常驻通知
 
     private void update() {
+        // 统一计时：只统计受限应用真的在前台的时间
+        try {
+            UsageTracker.tick(this, "");
+        } catch (Throwable ignored) {
+        }
         boolean guardOn = AppConfig.guardOn(this);
         boolean acc = GuardService.isRunning();
         boolean setupDone = AppConfig.setupDone(this);
@@ -329,13 +334,13 @@ public class KeeperService extends Service implements LockOverlay.Listener {
                 long rem = StrongLock.revealRemainMs(this);
                 if (rem > 0) {
                     text = "「" + AppConfig.appName(this, StrongLock.revealPkg(this))
-                            + "」已放行，还剩 " + Ui.fmtShort(rem);
+                            + "」已放行，还剩 " + Ui.fmtClock(rem);
                 } else if (AppConfig.forcedGateActive(this)) {
                     text = "已锁定 · 事项还差 " + AppConfig.pendingTasksToday(this).size() + " 项";
                 } else if (AppConfig.hardBlocked(this)) {
                     text = "已封锁 · 今日不开放";
                 } else {
-                    text = "已锁定 · 今日余量 " + Ui.fmtShort(AppConfig.globalRemainMs(this));
+                    text = "已锁定 · 今日剩余 " + AppConfig.remainMinutes(this) + " 分钟";
                 }
                 if (strict) text += " · 锁定期";
             }
@@ -350,13 +355,13 @@ public class KeeperService extends Service implements LockOverlay.Listener {
                 text = "等待开启无障碍服务 · 点此完成设置";
             }
         } else {
-            long remain = AppConfig.globalRemainMs(this);
+            int remainMin = AppConfig.remainMinutes(this);
             if (AppConfig.hardBlocked(this)) {
                 text = "守护中 · 今日封锁";
             } else {
-                text = remain <= 0
+                text = remainMin <= 0
                         ? "守护中 · 今日已尽"
-                        : "守护中 · 今日还剩 " + Ui.fmtShort(remain);
+                        : "守护中 · 今日还剩 " + remainMin + " 分钟";
             }
             if (AppConfig.forcedGateActive(this)) {
                 text += " · 事项还差 " + AppConfig.pendingTasksToday(this).size() + " 项";

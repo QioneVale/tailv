@@ -12,7 +12,7 @@ public class BootReceiver extends BroadcastReceiver {
         if (context == null) return;
         if (!AppConfig.armed(context)) return;
         try {
-            StrongLock.enforceNow(context);
+            StrongLock.handleBoot(context);
         } catch (Throwable ignored) {
         }
         KeeperService.start(context);
