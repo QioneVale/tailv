@@ -420,15 +420,21 @@ public class MainActivity extends Activity {
             fg = Theme.warn;
             bg = Theme.warnSoft;
         } else if (owner) {
-            long rem = StrongLock.revealRemainMs(this);
-            if (rem > 0) {
-                s = "已放行 " + Ui.fmtClock(rem);
-                fg = Theme.warn;
-                bg = Theme.warnSoft;
+            if (ShizukuLock.degraded(this)) {
+                s = "锁已失效";
+                fg = Theme.danger;
+                bg = Theme.dangerSoft;
             } else {
-                s = "已锁定";
-                fg = Theme.accent;
-                bg = Theme.accentSoft;
+                long rem = StrongLock.revealRemainMs(this);
+                if (rem > 0) {
+                    s = "已放行 " + Ui.fmtClock(rem);
+                    fg = Theme.warn;
+                    bg = Theme.warnSoft;
+                } else {
+                    s = "已锁定";
+                    fg = Theme.accent;
+                    bg = Theme.accentSoft;
+                }
             }
         } else if (!acc) {
             if (fallbackReady()) {
@@ -675,9 +681,13 @@ public class MainActivity extends Activity {
     private void launchTarget(String pkg) {
         try {
             Intent li = getPackageManager().getLaunchIntentForPackage(pkg);
-            if (li != null) startActivity(li);
+            if (li != null) {
+                startActivity(li);
+                return;
+            }
         } catch (Exception ignored) {
         }
+        toast("应用还没放出来，先确认 Shizuku 在运行");
     }
     // ------------------------------------------------------------ 开启系统锁
 
@@ -1589,31 +1599,48 @@ public class MainActivity extends Activity {
         // 系统锁
         page.addView(sectionLabel("系统锁"));
         final boolean locked = ShizukuLock.active(this);
+        final boolean degraded = ShizukuLock.degraded(this);
         LinearLayout strongCard = card();
         if (locked) {
             LinearLayout r = row();
             r.setGravity(Gravity.CENTER_VERTICAL);
             FrameLayout ic = new FrameLayout(this);
-            ic.setBackground(Ui.circle(Theme.accentSoft, this));
+            ic.setBackground(Ui.circle(degraded ? Theme.dangerSoft : Theme.accentSoft, this));
             ImageView iv = new ImageView(this);
             iv.setImageResource(R.drawable.ic_shield);
-            iv.setColorFilter(Theme.accent);
+            iv.setColorFilter(degraded ? Theme.danger : Theme.accent);
             ic.addView(iv, new FrameLayout.LayoutParams(Ui.dp(this, 19), Ui.dp(this, 19), Gravity.CENTER));
             r.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42)));
             LinearLayout col = column(0, 0, 0, 0);
-            col.addView(Ui.tv(this, "系统锁已开启", 15.5f, Theme.text, Ui.MEDIUM));
-            col.addView(Ui.tv(this, "已禁用受限应用 · 重启仍锁得住", 11.5f, Theme.text3, Ui.REGULAR), topLp(3));
+            col.addView(Ui.tv(this, degraded ? "系统锁暂时失效" : "系统锁已开启", 15.5f,
+                    degraded ? Theme.danger : Theme.text, Ui.MEDIUM));
+            col.addView(Ui.tv(this, degraded ? ShizukuLock.problemText() : "已禁用受限应用 · 重启仍锁得住",
+                    11.5f, degraded ? Theme.warn : Theme.text3, Ui.REGULAR), topLp(3));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP, 1f);
             clp.leftMargin = Ui.dp(this, 12);
             r.addView(col, clp);
             strongCard.addView(r);
-            strongCard.addView(Ui.tv(this, "放行与收回需要 Shizuku 在运行", 11.5f, Theme.text3, Ui.MEDIUM), topLp(12));
+            if (degraded) {
+                TextView fix = accentButton("启动 Shizuku");
+                fix.setOnClickListener(v -> Activate.openShizuku(this));
+                LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(MATCH, Ui.dp(this, 46));
+                flp.topMargin = Ui.dp(this, 14);
+                strongCard.addView(fix, flp);
+                strongCard.addView(Ui.tv(this, "启动后自动恢复锁定，不用重新开启", 11.5f, Theme.text3, Ui.MEDIUM), topLp(8));
+            } else {
+                strongCard.addView(Ui.tv(this, "放行与收回需要 Shizuku 在运行", 11.5f, Theme.text3, Ui.MEDIUM), topLp(12));
+            }
             TextView off = Ui.tv(this, "解除系统锁", 12.5f, Theme.danger, Ui.MEDIUM);
             off.setGravity(Gravity.CENTER);
             off.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 4));
             off.setOnClickListener(v -> {
                 if (AppConfig.isStrictLocked(this)) {
                     toast("锁定期内不可解除");
+                    return;
+                }
+                if (!ShizukuLock.usable()) {
+                    toast("先启动 Shizuku，否则应用放不出来");
+                    Activate.openShizuku(this);
                     return;
                 }
                 openTypingConfirm("解除系统锁",
@@ -1624,6 +1651,7 @@ public class MainActivity extends Activity {
                             } catch (Throwable ignored) {
                             }
                             AppConfig.setLockMode(this, 0);
+                            ShizukuLock.reset();
                             toast("已解除");
                             showTab(TAB_SETTINGS);
                         });
@@ -1701,7 +1729,7 @@ public class MainActivity extends Activity {
             page.addView(pause, plp);
         }
 
-        TextView about = Ui.tv(this, "他律 5.4.0 · 无网络权限", 10.5f, Theme.text3, Ui.REGULAR);
+        TextView about = Ui.tv(this, "他律 5.5.0 · 无网络权限", 10.5f, Theme.text3, Ui.REGULAR);
         about.setGravity(Gravity.CENTER);
         about.setLetterSpacing(0.08f);
         page.addView(about, topLp(18));
@@ -2063,6 +2091,11 @@ public class MainActivity extends Activity {
         remove.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 6));
         remove.setOnClickListener(v -> {
             sheet.dismiss();
+            if (ShizukuLock.active(this) && !ShizukuLock.usable()) {
+                toast("先启动 Shizuku，否则解除后应用还是停用状态");
+                Activate.openShizuku(this);
+                return;
+            }
             openTypingConfirm("解除限制：「" + name + "」",
                     "解除后不再受限，也不再计时。",
                     "我要解除限制", "确认解除", () -> {

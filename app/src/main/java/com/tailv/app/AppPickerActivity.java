@@ -221,6 +221,11 @@ public class AppPickerActivity extends Activity {
 
     /** 把 App 放出拦截名单需要手打短语，避免顺手就解掉。 */
     private void confirmUnlock(final Item it, final Runnable after) {
+        if (ShizukuLock.active(this) && !ShizukuLock.usable()) {
+            Toast.makeText(this, "先启动 Shizuku，否则解除后应用还是停用状态", Toast.LENGTH_LONG).show();
+            Activate.openShizuku(this);
+            return;
+        }
         final String phrase = "我要解除限制";
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);

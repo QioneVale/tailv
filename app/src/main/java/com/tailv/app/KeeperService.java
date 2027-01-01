@@ -165,8 +165,8 @@ public class KeeperService extends Service implements LockOverlay.Listener {
     }
 
     private void checkFallback() {
-        // 系统锁：App 已经被系统隐藏，不需要悬浮窗兜底；解锁窗口里的 App 更不能被盖住
-        if (Policy.active(this)) {
+        // 系统锁健康时：App 已经被系统隐藏，不需要悬浮窗兜底；Shizuku 掉线时退回兜底
+        if (StrongLock.lockHealthy(this)) {
             guardDownSince = 0L;
             hideFallback();
             return;
@@ -307,6 +307,7 @@ public class KeeperService extends Service implements LockOverlay.Listener {
         boolean setupDone = AppConfig.setupDone(this);
         boolean strict = AppConfig.isStrictLocked(this);
         boolean strong = Policy.active(this);
+        boolean degraded = ShizukuLock.degraded(this);
 
         // 系统锁：每次巡检顺便对齐系统里的隐藏状态（每 2 秒一次，是到点收回的兜底）
         if (strong) {
@@ -321,18 +322,23 @@ public class KeeperService extends Service implements LockOverlay.Listener {
         if (!guardOn) {
             text = "守护已停用 · 点此恢复";
         } else if (strong) {
-            long rem = StrongLock.revealRemainMs(this);
-            if (rem > 0) {
-                text = "「" + AppConfig.appName(this, StrongLock.revealPkg(this))
-                        + "」已放行，还剩 " + Ui.fmtShort(rem);
-            } else if (AppConfig.forcedGateActive(this)) {
-                text = "已锁定 · 事项还差 " + AppConfig.pendingTasksToday(this).size() + " 项";
-            } else if (AppConfig.hardBlocked(this)) {
-                text = "已封锁 · 今日不开放";
+            if (degraded) {
+                warning = true;
+                text = "⚠ " + ShizukuLock.problemText() + " · 点此恢复";
             } else {
-                text = "已锁定 · 今日余量 " + Ui.fmtShort(AppConfig.globalRemainMs(this));
+                long rem = StrongLock.revealRemainMs(this);
+                if (rem > 0) {
+                    text = "「" + AppConfig.appName(this, StrongLock.revealPkg(this))
+                            + "」已放行，还剩 " + Ui.fmtShort(rem);
+                } else if (AppConfig.forcedGateActive(this)) {
+                    text = "已锁定 · 事项还差 " + AppConfig.pendingTasksToday(this).size() + " 项";
+                } else if (AppConfig.hardBlocked(this)) {
+                    text = "已封锁 · 今日不开放";
+                } else {
+                    text = "已锁定 · 今日余量 " + Ui.fmtShort(AppConfig.globalRemainMs(this));
+                }
+                if (strict) text += " · 锁定期";
             }
-            if (strict) text += " · 锁定期";
         } else if (!acc) {
             if (setupDone) {
                 warning = true;
@@ -368,9 +374,10 @@ public class KeeperService extends Service implements LockOverlay.Listener {
 
         if (warning && !wasWarning) {
             lastText = "";
-            Notification alert = buildStatus(
-                    strict ? "锁定期中：请立即重新开启无障碍。"
-                            : "无障碍被关闭了，守护已经停止。点此回到无障碍设置，重新打开「他律」。",
+            Notification alert = buildStatus(strong && degraded
+                    ? ShizukuLock.problemText() + "，受限应用现在可能可以直接打开。点此进入他律恢复系统锁。"
+                    : (strict ? "锁定期中：请立即重新开启无障碍。"
+                            : "无障碍被关闭了，守护已经停止。点此回到无障碍设置，重新打开「他律」。"),
                     CHANNEL_ALERT);
             alert.flags |= Notification.FLAG_AUTO_CANCEL;
             nm.notify(ALERT_ID, alert);
@@ -401,17 +408,6 @@ public class KeeperService extends Service implements LockOverlay.Listener {
             b.setCategory(Notification.CATEGORY_SERVICE);
         } else {
             b.setCategory(Notification.CATEGORY_ALARM);
-            // 一键直达无障碍设置：不用再翻系统设置
-            try {
-                Intent acc = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
-                acc.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                PendingIntent api = PendingIntent.getActivity(this, 1, acc,
-                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-                b.addAction(new Notification.Action.Builder(
-                        Icon.createWithResource(this, R.drawable.ic_stat_shield),
-                        "去开启无障碍", api).build());
-            } catch (Exception ignored) {
-            }
         }
         return b.build();
     }

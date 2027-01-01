@@ -255,8 +255,9 @@ public class GuardService extends AccessibilityService {
             foregroundPkg = pkg;
         }
 
-        // 强模式（设备所有者）：封锁在系统层完成，这里不再做「打开再拦」的判定
-        if (Policy.active(this)) {
+        // 系统锁健康时封锁在系统层完成，这里不再做「打开再拦」的判定；
+        // Shizuku 掉线（degraded）时继续走下面的无障碍拦截，当作安全网
+        if (StrongLock.lockHealthy(this)) {
             if (panel != null) hidePanel();
             return;
         }
@@ -413,8 +414,8 @@ public class GuardService extends AccessibilityService {
             return;
         }
 
-        // 强模式：每秒对齐一次系统里的隐藏状态（解锁窗口到点自动收回）
-        if (Policy.active(this)) {
+        // 系统锁健康：每秒对齐一次系统里的隐藏状态（解锁窗口到点自动收回）
+        if (StrongLock.lockHealthy(this)) {
             if (panel != null) hidePanel();
             StrongLock.enforceNow(this);
             return;

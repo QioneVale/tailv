@@ -36,6 +36,11 @@ public final class StrongLock {
         return Policy.active(c);
     }
 
+    /** 系统锁此刻是否真的有效（Shizuku 在线、没有报错）。失效时退回无障碍兜底。 */
+    public static boolean lockHealthy(Context c) {
+        return Policy.active(c) && !ShizukuLock.degraded(c);
+    }
+
     /** 异步命令失败时清掉「已下发」的本地记录，让下一次巡检重试。 */
     static void invalidate(String pkg) {
         if (pkg != null) HIDDEN.remove(pkg);
@@ -76,6 +81,8 @@ public final class StrongLock {
     public static void enforceNow(Context c) {
         if (!isStrong(c) || c == null) return;
         long now = System.currentTimeMillis();
+        final boolean shizuku = !Policy.isOwner(c);
+        if (shizuku) ShizukuLock.refreshAsync(c); // 定期核对系统真实状态
 
         if (!AppConfig.guardOn(c)) {
             releaseAll(c);
@@ -90,6 +97,7 @@ public final class StrongLock {
 
         if (!rp.isEmpty() && rem <= 0) {
             // 到点：收回，并按设置进入强制休息
+            final String expired = rp;
             AppConfig.clearReveal(c);
             if (AppConfig.restEnabled(c)) {
                 AppConfig.setRestUntil(c, now + AppConfig.restMin(c) * 60000L);
@@ -97,6 +105,8 @@ public final class StrongLock {
             rp = "";
             alive = false;
             cancelExpiry(c);
+            // 到点先把还在前台 / 后台播着的进程直接杀掉（即使状态已经是禁用也补一刀）
+            if (shizuku) ShizukuLock.forceStop(expired);
         } else if (!rp.isEmpty() && !alive) {
             // 任务又被打开了、或者 App 被移出名单：立刻收回，不算休息
             AppConfig.clearReveal(c);
@@ -117,6 +127,13 @@ public final class StrongLock {
     }
 
     private static void applyHidden(Context c, String pkg, boolean hidden) {
+        if (!Policy.isOwner(c)) {
+            // Shizuku 系统锁：以系统真实状态为准（由 ShizukuLock 每 2.5 秒刷新），不用内存缓存
+            if (ShizukuLock.active(c) && ShizukuLock.isDisabled(pkg) != hidden) {
+                ShizukuLock.apply(pkg, hidden);
+            }
+            return;
+        }
         Boolean last = HIDDEN.get(pkg);
         if (last != null && last == hidden) return;
         if (Policy.isHidden(c, pkg) == hidden) {
@@ -148,6 +165,26 @@ public final class StrongLock {
         applyHidden(c, pkg, false);
         if (UNINSTALL.remove(pkg)) Policy.blockUninstall(c, pkg, false);
         if (pkg.equals(AppConfig.revealPkg(c))) AppConfig.clearReveal(c);
+    }
+
+    /**
+     * 到点收回的同步版本，给广播接收器用：一次把待收回的应用真真正正禁用 + 杀进程，
+     * 不依赖他律进程还活着（最后再补一遍，防止闹钟响之前进程已经被回收）。
+     */
+    public static void enforceBlocking(Context c) {
+        if (c == null || !isStrong(c)) return;
+        final boolean shizuku = !Policy.isOwner(c);
+        enforceNow(c);
+        if (!shizuku || !ShizukuLock.active(c) || !ShizukuLock.usable()) return;
+        Set<String> blocked = AppConfig.blocked(c);
+        String rp = AppConfig.revealPkg(c);
+        long rem = revealRemainMs(c);
+        boolean alive = !rp.isEmpty() && rem > 0 && blocked.contains(rp)
+                && !AppConfig.forcedGateActive(c);
+        for (String pkg : blocked) {
+            if (alive && pkg.equals(rp)) continue;
+            ShizukuLock.applyBlocking(pkg, true);
+        }
     }
 
     // ------------------------------------------------------------ 领取 / 收回
