@@ -300,7 +300,18 @@ public final class AppConfig {
                 .putString("strong_reveal_pkg", pkg == null ? "" : pkg)
                 .putLong("strong_reveal_until", until)
                 .putLong("strong_reveal_session_ms", 0L)
+                .putLong("strong_reveal_base_usage", -1L)
                 .apply();
+    }
+
+    /** 放行那一刻这个 App 今天的已用时长；本次「已使用」= 当前已用 - 这个基准。 */
+    public static void setRevealBaseUsage(Context c, long ms) {
+        sp(c).edit().putLong("strong_reveal_base_usage", Math.max(0L, ms)).apply();
+    }
+
+    /** 没记录过时返回 -1。 */
+    public static long revealBaseUsage(Context c) {
+        return sp(c).getLong("strong_reveal_base_usage", -1L);
     }
 
     public static void setRevealElapsedUntil(Context c, long v) {
@@ -334,6 +345,7 @@ public final class AppConfig {
                 .putLong("strong_reveal_elapsed_until", 0L)
                 .putLong("strong_reveal_grant_ms", 0L)
                 .putLong("strong_reveal_session_ms", 0L)
+                .putLong("strong_reveal_base_usage", -1L)
                 .apply();
     }
 
@@ -464,8 +476,23 @@ public final class AppConfig {
 
     public static long totalUsedMs(Context c, String day) {
         long sum = 0;
-        for (long v : getUsage(c, day).values()) sum += v;
+        Set<String> allowed = blocked(c);
+        for (Map.Entry<String, Long> e : getUsage(c, day).entrySet()) {
+            // 只统计当前仍在受限列表里的应用：移出名单的旧记录不该继续占用今天的额度
+            if (allowed.contains(e.getKey())) sum += e.getValue();
+        }
         return sum;
+    }
+
+    /** 今日已用的整秒数（向下取整）。首页、通知、卡片都用它，保证数字完全一致。 */
+    public static long usedSeconds(Context c) {
+        return Math.max(0L, totalUsedMs(c, today()) / 1000L);
+    }
+
+    /** 今日剩余秒数 = 每日时长 - 已用秒数，与 {@link #usedSeconds} 严格互补。 */
+    public static long remainSeconds(Context c) {
+        long budget = dailyMin(c) * 60L;
+        return Math.max(0L, budget - usedSeconds(c));
     }
 
     public static long globalRemainMs(Context c) {

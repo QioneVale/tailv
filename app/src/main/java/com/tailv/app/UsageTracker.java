@@ -112,8 +112,10 @@ public final class UsageTracker {
             if (g != null && !g.isEmpty()) return g;
         }
         if (hasStats) {
+            // 有系统使用记录时以它为准：返回空就是不在任何受限应用里（桌面、锁屏、他律），
+            // 不能再用放行窗口去猜，否则切到别的应用会被错记到被放行的 App 上。
             String fg = Foreground.currentPackage(c);
-            if (fg != null && !fg.isEmpty()) return fg;
+            return fg == null ? "" : fg;
         }
         if (StrongLock.revealRemainMs(c) > 0) {
             if (ShizukuLock.active(c) && ShizukuLock.usable()) {

@@ -340,9 +340,8 @@ public class KeeperService extends Service implements LockOverlay.Listener {
                 } else if (AppConfig.hardBlocked(this)) {
                     text = "已封锁 · 今日不开放";
                 } else {
-                    long left = Math.max(0L, AppConfig.dailyMin(this) * 60000L
-                            - AppConfig.totalUsedMs(this, AppConfig.today()));
-                    text = "已锁定 · 今日剩余 " + Ui.fmtElapsed(left);
+                    text = "已锁定 · 今日剩余 "
+                            + Ui.fmtElapsed(AppConfig.remainSeconds(this) * 1000L);
                 }
                 if (strict) text += " · 锁定期";
             }

@@ -331,6 +331,31 @@ public final class ShizukuLock {
         }
     }
 
+    // ------------------------------------------------------------ 自动补齐统计与保活权限
+
+    private static volatile long assistAt = 0L;
+
+    /**
+     * 用 Shizuku 的 shell 权限把「使用情况访问」和电池白名单自动打开。
+     * 计时必须拿到系统使用事件才算得准（进程被杀 / 被系统冻结也不会漏），
+     * 用户不用自己去设置里翻。
+     */
+    public static void ensureAssistAsync(Context c) {
+        if (c == null || !usable()) return;
+        final long now = SystemClock.elapsedRealtime();
+        if (now - assistAt < 60000L) return;
+        assistAt = now;
+        final String pkg = c.getPackageName();
+        try {
+            EXEC.execute(() -> {
+                if (!usable()) return;
+                runWithTimeout("appops set " + pkg + " GET_USAGE_STATS allow 2>&1; "
+                        + "dumpsys deviceidle whitelist +" + pkg + " 2>&1", 3000L);
+            });
+        } catch (Throwable ignored) {
+        }
+    }
+
     // ------------------------------------------------------------ 查前台（用量统计的兜底）
 
     static void pollForegroundAsync() {

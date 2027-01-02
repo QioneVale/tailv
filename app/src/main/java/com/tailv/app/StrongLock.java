@@ -72,7 +72,17 @@ public final class StrongLock {
      */
     public static long sessionUsedMs(Context c) {
         if (!isStrong(c) || revealRemainMs(c) <= 0L) return 0L;
-        long used = AppConfig.revealSessionMs(c);
+        long used;
+        long base = AppConfig.revealBaseUsage(c);
+        if (base >= 0L) {
+            // 与首页「今日已用」用同一份数据：本次已使用 = 当前今日已用 - 放行时的基准。
+            // 这样即便他律进程被杀 / 被系统冻结，只要系统记录补回来，右上角也会同步补上。
+            String pkg = AppConfig.revealPkg(c);
+            long now = pkg.isEmpty() ? 0L : AppConfig.getUsageMs(c, AppConfig.today(), pkg);
+            used = Math.max(0L, now - base);
+        } else {
+            used = AppConfig.revealSessionMs(c);
+        }
         long cap = AppConfig.revealGrantMs(c);
         if (cap > 0L && used > cap) used = cap;
         return Math.max(0L, used);
@@ -260,6 +270,7 @@ public final class StrongLock {
         AppConfig.setReveal(c, pkg, until);
         AppConfig.setRevealElapsedUntil(c, SystemClock.elapsedRealtime() + g);
         AppConfig.setRevealGrantMs(c, g);
+        AppConfig.setRevealBaseUsage(c, AppConfig.getUsageMs(c, AppConfig.today(), pkg));
         AppConfig.setRestUntil(c, 0L);
         AppConfig.resetRelockAttempts(c);
         // 只放出这一个，其他被拦的继续禁用

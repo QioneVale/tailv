@@ -237,8 +237,10 @@ public class LockOverlay extends FrameLayout {
         stepPill.setBackground(Ui.pill(Theme.accentSoft, ctx));
 
         title.setText("先静候片刻");
+        long qm = AppConfig.quotaMs(ctx, this.pkg);
+        long qmin = qm <= 0L ? 0L : (qm + 59999L) / 60000L;
         subtitle.setText("「" + this.appName + "」今日还可看 "
-                + AppConfig.quotaMinutes(ctx, this.pkg) + " 分钟。\n倒计时结束后就能开始。");
+                + qmin + " 分钟。\n倒计时结束后就能开始。");
 
         contentHost.removeAllViews();
         ring = new RingView(ctx);
@@ -361,7 +363,7 @@ public class LockOverlay extends FrameLayout {
         stats.setBackground(Ui.roundStroke(Theme.card, Theme.cardStroke, 18, ctx));
         stats.setPadding(Ui.dp(ctx, 6), Ui.dp(ctx, 14), Ui.dp(ctx, 6), Ui.dp(ctx, 14));
         stats.addView(statCol(hard ? "每日时长" : "今日已用",
-                hard ? "0 分钟" : AppConfig.usedMinutes(ctx) + " 分钟", Theme.text), weight(1));
+                hard ? "0 分钟" : Ui.fmtElapsed(AppConfig.usedSeconds(ctx) * 1000L), Theme.text), weight(1));
         stats.addView(statCol("明日重置", "0 点", Theme.text2), weight(1));
         contentHost.addView(stats, lp(MATCH, WRAP, Gravity.CENTER_HORIZONTAL, Ui.dp(ctx, 18)));
 

@@ -159,6 +159,12 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {
         }
         try {
+            if (Policy.active(this) && ShizukuLock.usable() && !Foreground.hasUsageAccess(this)) {
+                ShizukuLock.ensureAssistAsync(this);
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
             UsageTracker.tick(this, "");
             UsageTracker.reconcileAsync(this);
         } catch (Throwable ignored) {
@@ -446,20 +452,18 @@ public class MainActivity extends Activity {
         if (AppConfig.hardBlocked(this)) {
             homeRing.setData("今日封锁", "—", "明日重置", 1f, Theme.danger);
         } else {
-            long usedMs = AppConfig.totalUsedMs(this, AppConfig.today());
-            long budgetMs = AppConfig.dailyMin(this) * 60000L;
-            // 已用向下取整到秒，剩余 = 额度 - 已用：两个数字严格互补、每秒跟着一起走
-            long usedSec = Math.max(0L, usedMs / 1000L);
-            long budgetSec = Math.max(0L, budgetMs / 1000L);
-            long remainSec = Math.max(0L, budgetSec - usedSec);
+            // 全 App 统一口径：已用按整秒向下取整，剩余 = 每日时长 - 已用秒数
+            long usedSec = AppConfig.usedSeconds(this);
+            long remainSec = AppConfig.remainSeconds(this);
+            long budgetSec = Math.max(1L, AppConfig.dailyMin(this) * 60L);
             boolean over = remainSec <= 0L;
             long rm = remainSec / 60L;
             long rs = remainSec % 60L;
-            float p = budgetSec <= 0L ? 0f : Math.min(1f, usedSec / (float) budgetSec);
+            float p = Math.min(1f, usedSec / (float) budgetSec);
             homeRing.setTimeData(over ? "今日已尽" : "今日余量",
                     String.valueOf(rm),
                     "分" + String.format(java.util.Locale.US, "%02d", rs) + "秒",
-                    over ? "明日重置" : "已用 " + Ui.fmtElapsed(usedMs),
+                    over ? "明日重置" : "已用 " + Ui.fmtElapsed(usedSec * 1000L),
                     p, over ? Theme.danger : Theme.accent);
         }
         applyStatusPill();
@@ -507,7 +511,7 @@ public class MainActivity extends Activity {
             s = "今日封锁";
             fg = Theme.accent;
             bg = Theme.accentSoft;
-        } else if (AppConfig.remainMinutes(this) <= 0) {
+        } else if (AppConfig.remainSeconds(this) <= 0L) {
             s = "今日已尽";
             fg = Theme.danger;
             bg = Theme.dangerSoft;
@@ -694,11 +698,11 @@ public class MainActivity extends Activity {
         h.setLetterSpacing(0.1f);
         head.addView(h);
         head.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        long usedToday = AppConfig.totalUsedMs(this, AppConfig.today());
-        long remainToday = Math.max(0L, AppConfig.dailyMin(this) * 60000L - usedToday);
+        long usedSec = AppConfig.usedSeconds(this);
+        long remainSec = AppConfig.remainSeconds(this);
         String usedLabel = AppConfig.hardBlocked(this)
                 ? "今日封锁"
-                : "已用 " + Ui.fmtElapsed(usedToday) + " · 剩 " + Ui.fmtElapsed(remainToday);
+                : "已用 " + Ui.fmtElapsed(usedSec * 1000L) + " · 剩 " + Ui.fmtElapsed(remainSec * 1000L);
         head.addView(Ui.tv(this, usedLabel, 11.5f, Theme.text3, Ui.MEDIUM));
         c.addView(head);
 
@@ -1769,6 +1773,10 @@ public class MainActivity extends Activity {
         stateCard.addView(stateRow("Shizuku", "系统锁的连接", shOk ? "已连接" : "去启动", shOk,
                 shOk ? null : () -> Activate.openShizuku(this)));
         stateCard.addView(Ui.divider(this));
+        final boolean usageOk = Foreground.hasUsageAccess(this);
+        stateCard.addView(stateRow("使用情况访问", "精确统计今日已用（系统锁会自动开启）",
+                usageOk ? "已开" : "去开启", usageOk, usageOk ? null : this::requestUsage));
+        stateCard.addView(Ui.divider(this));
         final boolean batteryOk = isIgnoringBattery();
         stateCard.addView(stateRow("后台常驻", "忽略电池优化", batteryOk ? "已开" : "去设置", batteryOk, batteryOk ? null : this::requestIgnoreBattery));
         if (Build.VERSION.SDK_INT >= 33 && !hasNotifPermission()) {
@@ -1795,7 +1803,7 @@ public class MainActivity extends Activity {
             page.addView(pause, plp);
         }
 
-        TextView about = Ui.tv(this, "他律 5.8.0 · 无网络权限", 10.5f, Theme.text3, Ui.REGULAR);
+        TextView about = Ui.tv(this, "他律 5.9.0 · 无网络权限", 10.5f, Theme.text3, Ui.REGULAR);
         about.setGravity(Gravity.CENTER);
         about.setLetterSpacing(0.08f);
         page.addView(about, topLp(18));
