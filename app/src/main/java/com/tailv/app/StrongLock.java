@@ -66,6 +66,18 @@ public final class StrongLock {
         return revealRemainMs(c) > 0 ? p : "";
     }
 
+    /**
+     * 本次放行窗口里，这个 App 实际已经看了多久（从 0 开始往上走）。
+     * 只算它真的在前台的时间：切回桌面 / 回到他律 / 锁屏都会停住。
+     */
+    public static long sessionUsedMs(Context c) {
+        if (!isStrong(c) || revealRemainMs(c) <= 0L) return 0L;
+        long used = AppConfig.revealSessionMs(c);
+        long cap = AppConfig.revealGrantMs(c);
+        if (cap > 0L && used > cap) used = cap;
+        return Math.max(0L, used);
+    }
+
     public static long restRemainMs(Context c) {
         if (!isStrong(c)) return 0L;
         long rem = AppConfig.restUntil(c) - System.currentTimeMillis();
@@ -247,6 +259,7 @@ public final class StrongLock {
         long until = nowWall + g;
         AppConfig.setReveal(c, pkg, until);
         AppConfig.setRevealElapsedUntil(c, SystemClock.elapsedRealtime() + g);
+        AppConfig.setRevealGrantMs(c, g);
         AppConfig.setRestUntil(c, 0L);
         AppConfig.resetRelockAttempts(c);
         // 只放出这一个，其他被拦的继续禁用

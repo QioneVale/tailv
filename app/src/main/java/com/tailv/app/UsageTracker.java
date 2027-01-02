@@ -85,6 +85,12 @@ public final class UsageTracker {
         if (fg.equals(app.getPackageName())) return;
         if (!AppConfig.blocked(app).contains(fg)) return;
         AppConfig.addUsageMs(app, fg, dt);
+        // 本次放行窗口内的「已使用」：只在这个 App 真正处于前台时累加
+        String rp = AppConfig.revealPkg(app);
+        if (fg.equals(rp)) {
+            long rem = StrongLock.revealRemainMs(app);
+            if (rem > 0L) AppConfig.addRevealSessionMs(app, dt);
+        }
     }
 
     private static boolean screenOn(Context c) {
@@ -179,19 +185,16 @@ public final class UsageTracker {
             long ts = e.getTimeStamp();
             if (type == UsageEvents.Event.ACTIVITY_RESUMED) {
                 if (pkg == null || pkg.isEmpty()) continue;
+                // 同一 App 内切换页面时旧 Activity 会 PAUSED，但 App 仍在前台
+                // （抖音这类多 Activity 应用会频繁触发），所以只按「切到别的包」来分段
                 if (!pkg.equals(cur)) {
                     if (!cur.isEmpty()) add(totals, cur, ts - since);
                     cur = pkg;
                     since = ts;
                 }
-            } else if (type == UsageEvents.Event.ACTIVITY_PAUSED) {
-                if (pkg != null && pkg.equals(cur)) {
-                    add(totals, cur, ts - since);
-                    cur = "";
-                    since = 0L;
-                }
             } else if (type == UsageEvents.Event.SCREEN_NON_INTERACTIVE
-                    || type == UsageEvents.Event.KEYGUARD_SHOWN) {
+                    || type == UsageEvents.Event.KEYGUARD_SHOWN
+                    || type == UsageEvents.Event.DEVICE_SHUTDOWN) {
                 if (!cur.isEmpty()) {
                     add(totals, cur, ts - since);
                     cur = "";
@@ -203,9 +206,13 @@ public final class UsageTracker {
         // 一条事件都没读到（权限刚授予 / 系统暂时异常）：保留已有记录，别清零
         if (count == 0) return;
 
+        // 只升不降：本地按秒累计通常比系统事件更及时；系统记录补回的是
+        // 他律进程被杀 / 重启期间漏记的时间。避免被系统事件偶尔的缺失把已用改少。
         for (String pkg : AppConfig.blocked(c)) {
             Long v = totals.get(pkg);
-            AppConfig.setUsageMs(c, pkg, v == null ? 0L : v);
+            long sys = v == null ? 0L : v;
+            long old = AppConfig.getUsageMs(c, AppConfig.today(), pkg);
+            if (sys > old) AppConfig.setUsageMs(c, pkg, sys);
         }
     }
 

@@ -448,12 +448,19 @@ public class MainActivity extends Activity {
         } else {
             long usedMs = AppConfig.totalUsedMs(this, AppConfig.today());
             long budgetMs = AppConfig.dailyMin(this) * 60000L;
-            int usedMin = AppConfig.usedMinutes(this);
-            int remainMin = Math.max(0, AppConfig.dailyMin(this) - usedMin);
-            boolean over = remainMin <= 0;
-            float p = budgetMs <= 0 ? 0f : Math.min(1f, usedMs / (float) budgetMs);
-            homeRing.setData(over ? "今日已尽" : "今日余量",
-                    String.valueOf(remainMin), over ? "明日重置" : "分钟", p, over ? Theme.danger : Theme.accent);
+            // 已用向下取整到秒，剩余 = 额度 - 已用：两个数字严格互补、每秒跟着一起走
+            long usedSec = Math.max(0L, usedMs / 1000L);
+            long budgetSec = Math.max(0L, budgetMs / 1000L);
+            long remainSec = Math.max(0L, budgetSec - usedSec);
+            boolean over = remainSec <= 0L;
+            long rm = remainSec / 60L;
+            long rs = remainSec % 60L;
+            float p = budgetSec <= 0L ? 0f : Math.min(1f, usedSec / (float) budgetSec);
+            homeRing.setTimeData(over ? "今日已尽" : "今日余量",
+                    String.valueOf(rm),
+                    "分" + String.format(java.util.Locale.US, "%02d", rs) + "秒",
+                    over ? "明日重置" : "已用 " + Ui.fmtElapsed(usedMs),
+                    p, over ? Theme.danger : Theme.accent);
         }
         applyStatusPill();
     }
@@ -477,7 +484,7 @@ public class MainActivity extends Activity {
             } else {
                 long rem = StrongLock.revealRemainMs(this);
                 if (rem > 0) {
-                    s = "已放行 " + Ui.fmtClock(rem);
+                    s = "已使用 " + Ui.fmtElapsed(StrongLock.sessionUsedMs(this));
                     fg = Theme.warn;
                     bg = Theme.warnSoft;
                 } else {
@@ -687,9 +694,11 @@ public class MainActivity extends Activity {
         h.setLetterSpacing(0.1f);
         head.addView(h);
         head.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        long usedToday = AppConfig.totalUsedMs(this, AppConfig.today());
+        long remainToday = Math.max(0L, AppConfig.dailyMin(this) * 60000L - usedToday);
         String usedLabel = AppConfig.hardBlocked(this)
                 ? "今日封锁"
-                : "已用 " + AppConfig.usedMinutes(this) + " 分 · 剩 " + AppConfig.remainMinutes(this) + " 分";
+                : "已用 " + Ui.fmtElapsed(usedToday) + " · 剩 " + Ui.fmtElapsed(remainToday);
         head.addView(Ui.tv(this, usedLabel, 11.5f, Theme.text3, Ui.MEDIUM));
         c.addView(head);
 
@@ -1786,7 +1795,7 @@ public class MainActivity extends Activity {
             page.addView(pause, plp);
         }
 
-        TextView about = Ui.tv(this, "他律 5.6.0 · 无网络权限", 10.5f, Theme.text3, Ui.REGULAR);
+        TextView about = Ui.tv(this, "他律 5.8.0 · 无网络权限", 10.5f, Theme.text3, Ui.REGULAR);
         about.setGravity(Gravity.CENTER);
         about.setLetterSpacing(0.08f);
         page.addView(about, topLp(18));

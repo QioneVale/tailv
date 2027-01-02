@@ -48,7 +48,7 @@ public class KeeperService extends Service implements LockOverlay.Listener {
         @Override
         public void run() {
             update();
-            if (handler != null) handler.postDelayed(this, 2000L);
+            if (handler != null) handler.postDelayed(this, 1000L);
         }
     };
 
@@ -334,13 +334,15 @@ public class KeeperService extends Service implements LockOverlay.Listener {
                 long rem = StrongLock.revealRemainMs(this);
                 if (rem > 0) {
                     text = "「" + AppConfig.appName(this, StrongLock.revealPkg(this))
-                            + "」已放行，还剩 " + Ui.fmtClock(rem);
+                            + "」已使用 " + Ui.fmtElapsed(StrongLock.sessionUsedMs(this));
                 } else if (AppConfig.forcedGateActive(this)) {
                     text = "已锁定 · 事项还差 " + AppConfig.pendingTasksToday(this).size() + " 项";
                 } else if (AppConfig.hardBlocked(this)) {
                     text = "已封锁 · 今日不开放";
                 } else {
-                    text = "已锁定 · 今日剩余 " + AppConfig.remainMinutes(this) + " 分钟";
+                    long left = Math.max(0L, AppConfig.dailyMin(this) * 60000L
+                            - AppConfig.totalUsedMs(this, AppConfig.today()));
+                    text = "已锁定 · 今日剩余 " + Ui.fmtElapsed(left);
                 }
                 if (strict) text += " · 锁定期";
             }

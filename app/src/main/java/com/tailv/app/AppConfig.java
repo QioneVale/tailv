@@ -299,6 +299,7 @@ public final class AppConfig {
         sp(c).edit()
                 .putString("strong_reveal_pkg", pkg == null ? "" : pkg)
                 .putLong("strong_reveal_until", until)
+                .putLong("strong_reveal_session_ms", 0L)
                 .apply();
     }
 
@@ -306,11 +307,33 @@ public final class AppConfig {
         sp(c).edit().putLong("strong_reveal_elapsed_until", v).apply();
     }
 
+    /** 本次放行一次最多能给多久（毫秒），用来给「已使用」封顶。 */
+    public static void setRevealGrantMs(Context c, long v) {
+        sp(c).edit().putLong("strong_reveal_grant_ms", Math.max(0L, v)).apply();
+    }
+
+    public static long revealGrantMs(Context c) {
+        return Math.max(0L, sp(c).getLong("strong_reveal_grant_ms", 0L));
+    }
+
+    /** 当前按实际在前台的时间累计的「已使用」毫秒数（从 0 往上走）。 */
+    public static long revealSessionMs(Context c) {
+        return Math.max(0L, sp(c).getLong("strong_reveal_session_ms", 0L));
+    }
+
+    public static void addRevealSessionMs(Context c, long dt) {
+        if (dt <= 0L) return;
+        long cur = revealSessionMs(c);
+        sp(c).edit().putLong("strong_reveal_session_ms", cur + dt).apply();
+    }
+
     public static void clearReveal(Context c) {
         sp(c).edit()
                 .putString("strong_reveal_pkg", "")
                 .putLong("strong_reveal_until", 0L)
                 .putLong("strong_reveal_elapsed_until", 0L)
+                .putLong("strong_reveal_grant_ms", 0L)
+                .putLong("strong_reveal_session_ms", 0L)
                 .apply();
     }
 

@@ -246,6 +246,16 @@ public final class Ui {
         return mm == 0 ? h + " 小时" : h + " 小时 " + mm + " 分";
     }
 
+    /** 已用时长正计时：向下取整到秒，从 00:00 往上走。 */
+    public static String fmtElapsed(long ms) {
+        long total = Math.max(0, ms / 1000);
+        long h = total / 3600;
+        long m = (total % 3600) / 60;
+        long s = total % 60;
+        if (h > 0) return String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s);
+        return String.format(java.util.Locale.US, "%02d:%02d", m, s);
+    }
+
     public static String fmtClock(long ms) {
         long total = Math.max(0, (ms + 999) / 1000);
         long h = total / 3600;
